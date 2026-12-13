@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ensureAoUv1, ProceduralTextureSet } from './textures';
 import { EntityAlertState } from './types';
 
@@ -25,6 +27,13 @@ export interface LeviathanEelRig {
 
 export interface TwistedNurseRig {
   root: THREE.Group;
+  proceduralGroup: THREE.Group;
+  customGroup: THREE.Group;
+  customModel: THREE.Group | null;
+  customSwayPivot: THREE.Group | null;
+  customHat: THREE.Object3D | null;
+  mixer: THREE.AnimationMixer | null;
+  isCustomLoaded: boolean;
   pelvis: THREE.Group;
   spine: THREE.Group;
   neckPivot: THREE.Group;
@@ -457,13 +466,69 @@ export function animateLeviathanEel(
   return Math.sin(phase);
 }
 
+interface NurseGLTFData {
+  scene: THREE.Group;
+  animations: THREE.AnimationClip[];
+}
+
+let cachedNurseData: NurseGLTFData | null = null;
+let nurseLoadingPromise: Promise<NurseGLTFData | null> | null = null;
+
+export async function loadCustomNurseModel(): Promise<NurseGLTFData | null> {
+  if (cachedNurseData) return cachedNurseData;
+  if (nurseLoadingPromise) return nurseLoadingPromise;
+
+  nurseLoadingPromise = new Promise((resolve) => {
+    try {
+      const loader = new GLTFLoader();
+      try {
+        const dracoLoader = new DRACOLoader();
+        dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+        loader.setDRACOLoader(dracoLoader);
+      } catch {
+        // Optional DRACO fallback
+      }
+
+      loader.load(
+        '/models/nurse.glb',
+        (gltf) => {
+          cachedNurseData = {
+            scene: gltf.scene,
+            animations: gltf.animations || [],
+          };
+          resolve(cachedNurseData);
+        },
+        undefined,
+        (err) => {
+          console.warn('Nurse GLB failed to load, falling back to procedural rig:', err);
+          resolve(null);
+        }
+      );
+    } catch (err) {
+      console.warn('GLTFLoader error, falling back to procedural rig:', err);
+      resolve(null);
+    }
+  });
+
+  return nurseLoadingPromise;
+}
+
 /**
- * Monster 2: "The Twisted Nurse" — Emaciated figure in blood-soaked scrubs & gauze,
- * one unblinking bloodshot eye, carved grin, backward-bent jittering joints,
- * dragging a sparking rusted surgical bone-saw.
+ * Monster 2: "The Twisted Nurse" — Custom 3D GLB model with full procedural horror animation,
+ * limping gait, forward hunch, sound-snap head turns, spastic micro-twitches, and procedural fallback.
  */
 export function createTwistedNurse(textures: ProceduralTextureSet): TwistedNurseRig {
   const root = new THREE.Group();
+  const proceduralGroup = new THREE.Group();
+  root.add(proceduralGroup);
+
+  const customGroup = new THREE.Group();
+  customGroup.visible = false;
+  root.add(customGroup);
+
+  const customSwayPivot = new THREE.Group();
+  customGroup.add(customSwayPivot);
+
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
 
@@ -546,10 +611,10 @@ export function createTwistedNurse(textures: ProceduralTextureSet): TwistedNurse
     })
   );
 
-  // 1. Pelvis & Tattered Skirt
+  // 1. Pelvis & Tattered Skirt (Procedural Fallback)
   const pelvis = new THREE.Group();
   pelvis.position.set(0, 1.12, 0);
-  root.add(pelvis);
+  proceduralGroup.add(pelvis);
 
   const waist = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.13, 0.19, 0.34, 8)), scrubMat);
   waist.position.set(0, -0.05, 0);
@@ -602,13 +667,11 @@ export function createTwistedNurse(textures: ProceduralTextureSet): TwistedNurse
   bandagedHead.castShadow = true;
   headGroup.add(bandagedHead);
 
-  // Crooked blood-stained vintage nurse cap
   const nurseCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.11, 0.075)), bandageMat);
   nurseCap.position.set(-0.04, 0.49, -0.01);
   nurseCap.rotation.z = 0.28;
   headGroup.add(nurseCap);
 
-  // Single exposed unblinking bloodshot eye (right socket exposed through torn gauze)
   const exposedSocket = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.046, 10, 10)), eyeMaterial);
   exposedSocket.position.set(0.055, 0.34, 0.138);
   headGroup.add(exposedSocket);
@@ -617,7 +680,6 @@ export function createTwistedNurse(textures: ProceduralTextureSet): TwistedNurse
   iris.position.set(0.055, 0.34, 0.178);
   headGroup.add(iris);
 
-  // Carved wide bloody grin slit beneath lower gauze
   const grinSlit = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 0.045, 0.06)), crimsonGrinMat);
   grinSlit.position.set(0, 0.21, 0.128);
   grinSlit.rotation.z = -0.06;
@@ -657,7 +719,6 @@ export function createTwistedNurse(textures: ProceduralTextureSet): TwistedNurse
   const leftArm = buildArm(-1);
   const rightArm = buildArm(1);
 
-  // Rusted Surgical Bone-Saw dragged on the ground from Right Hand
   const sawGroup = new THREE.Group();
   sawGroup.position.set(0, -0.62, 0.04);
   sawGroup.rotation.x = 0.72;
@@ -675,7 +736,7 @@ export function createTwistedNurse(textures: ProceduralTextureSet): TwistedNurse
   sawTipMarker.position.set(0, -1.0, 0.02);
   sawGroup.add(sawTipMarker);
 
-  // 5. Reverse-Jointed / Hyper-Extended Gaunt Legs
+  // 5. Reverse-Jointed Gaunt Legs
   const buildLeg = (side: -1 | 1) => {
     const hip = new THREE.Group();
     hip.position.set(side * 0.12, -0.04, 0);
@@ -705,8 +766,15 @@ export function createTwistedNurse(textures: ProceduralTextureSet): TwistedNurse
   const leftLeg = buildLeg(-1);
   const rightLeg = buildLeg(1);
 
-  return {
+  const rig: TwistedNurseRig = {
     root,
+    proceduralGroup,
+    customGroup,
+    customModel: null,
+    customSwayPivot,
+    customHat: null,
+    mixer: null,
+    isCustomLoaded: false,
     pelvis,
     spine,
     neckPivot,
@@ -725,37 +793,176 @@ export function createTwistedNurse(textures: ProceduralTextureSet): TwistedNurse
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
+      if (rig.customModel) {
+        rig.customModel.traverse((child) => {
+          if ((child as THREE.Mesh).isMesh) {
+            const mesh = child as THREE.Mesh;
+            mesh.geometry?.dispose();
+            if (mesh.material) {
+              const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+              mats.forEach((mat) => {
+                mat.dispose();
+                Object.values(mat).forEach((val) => {
+                  if (val && typeof val === 'object' && 'isTexture' in val && val.isTexture) {
+                    (val as THREE.Texture).dispose();
+                  }
+                });
+              });
+            }
+          }
+        });
+      }
     },
   };
+
+  // Asynchronously load and configure custom 3D model with clean fallback
+  loadCustomNurseModel().then((data) => {
+    if (!data) return;
+    try {
+      const clonedScene = data.scene.clone(true);
+
+      // Compute bounding box and auto-scale to terrifying 1.92m height
+      const box = new THREE.Box3().setFromObject(clonedScene);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      const rawHeight = size.y || 1.75;
+      const targetHeight = 1.92;
+      const scale = targetHeight / rawHeight;
+      clonedScene.scale.setScalar(scale);
+
+      // Position so feet rest cleanly at y = 0 and centered on local origin
+      const scaledBox = new THREE.Box3().setFromObject(clonedScene);
+      clonedScene.position.y = -scaledBox.min.y;
+      clonedScene.position.x = -((scaledBox.min.x + scaledBox.max.x) / 2);
+      clonedScene.position.z = -((scaledBox.min.z + scaledBox.max.z) / 2);
+
+      // Enable shadows and enhance PBR lighting reaction to flashlight
+      clonedScene.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          const mesh = child as THREE.Mesh;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          if (mesh.material) {
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            mats.forEach((mat) => {
+              if ('envMapIntensity' in mat) {
+                mat.envMapIntensity = 0.75;
+              }
+              if ('roughness' in mat && typeof mat.roughness === 'number') {
+                mat.roughness = Math.min(0.92, Math.max(0.35, mat.roughness));
+              }
+              mat.needsUpdate = true;
+            });
+          }
+        }
+      });
+
+      customSwayPivot.add(clonedScene);
+
+      // If GLB contains embedded animation clips, set up AnimationMixer
+      if (data.animations && data.animations.length > 0) {
+        const mixer = new THREE.AnimationMixer(clonedScene);
+        data.animations.forEach((clip) => {
+          mixer.clipAction(clip).play();
+        });
+        rig.mixer = mixer;
+      }
+
+      // Re-anchor sawTipMarker to right side of custom nurse at floor level
+      // so scraping sounds and sparks emit reliably
+      customSwayPivot.add(sawTipMarker);
+      sawTipMarker.position.set(0.32, 0.05, -0.05);
+
+      rig.customModel = clonedScene;
+      rig.customHat = clonedScene.getObjectByName('hat_lp') || null;
+      rig.isCustomLoaded = true;
+
+      // Smoothly activate custom model and hide procedural fallback
+      customGroup.visible = true;
+      proceduralGroup.visible = false;
+    } catch (e) {
+      console.warn('Error configuring custom nurse model:', e);
+    }
+  });
+
+  return rig;
 }
 
 /**
- * Animates The Twisted Nurse with stop-motion jerky sprint, 180-degree sound head snaps,
- * backward-bent elbow spasms, and violent bone jitter.
+ * Animates The Twisted Nurse with procedural horror limp, forward sprint hunch,
+ * sound-snap head turns, spastic micro-twitches, and procedural limb fallback.
  */
 export function animateTwistedNurse(
   rig: TwistedNurseRig,
   elapsed: number,
   moveSpeed: number,
   state: EntityAlertState,
-  headSnapYawOffset: number
+  headSnapYawOffset: number,
+  delta = 0.016
 ): number {
   const isChasing = state === 'chase';
 
   // Quantized stop-motion step time when rushing for uncanny frame-skipping horror
-  const effectiveTime = isChasing ? Math.floor(elapsed * 14) / 14 : elapsed;
-  const strideFreq = isChasing ? 12.2 : 4.2;
-  const strideAmp = Math.min(1, moveSpeed / 3.0) * (isChasing ? 0.72 : 0.42);
+  const effectiveTime = isChasing ? Math.floor(elapsed * 16) / 16 : elapsed;
+  const strideFreq = isChasing ? 12.0 : 4.4;
+  const strideAmp = Math.min(1, moveSpeed / 3.0) * (isChasing ? 0.7 : 0.38);
   const phase = effectiveTime * strideFreq;
+  const stepSin = Math.sin(phase);
 
-  // Violent random joint jitter
+  // 1. Custom 3D Model Procedural Horror Animation
+  if (rig.isCustomLoaded && rig.customSwayPivot) {
+    if (rig.mixer) {
+      rig.mixer.update(delta);
+    }
+
+    // Violent random micro-jitter for Silent Hill / Outlast horror twitch
+    const jitterZ = (Math.random() - 0.5) * (isChasing ? 0.16 : 0.045);
+    const jitterX = (Math.random() - 0.5) * (isChasing ? 0.14 : 0.04);
+    const jitterY = (Math.random() - 0.5) * (isChasing ? 0.12 : 0.03);
+
+    // Sudden spastic head/torso twitch
+    const spasticTwitch =
+      Math.sin(elapsed * 27.3) * Math.cos(elapsed * 19.1) > 0.72
+        ? (Math.random() > 0.5 ? 1 : -1) * (isChasing ? 0.32 : 0.18)
+        : 0;
+
+    // Fast head tremor when sprinting/chasing
+    const rapidHeadTremor = isChasing ? Math.sin(elapsed * 52) * 0.08 : 0;
+
+    // Asymmetrical broken limp (tilts more heavily to one side as she steps)
+    const limpTilt = Math.sin(phase) * 0.075 * strideAmp - 0.035 * strideAmp;
+    rig.customSwayPivot.rotation.z = limpTilt + jitterZ + spasticTwitch;
+
+    // Aggressive forward hunch when chasing / creeping forward lean when moving
+    const forwardHunch =
+      (isChasing ? 0.36 : 0.11) * Math.max(0.35, strideAmp) + Math.cos(phase) * 0.035 * strideAmp;
+    rig.customSwayPivot.rotation.x = forwardHunch + jitterX;
+
+    // Head/torso sound-snap: instantly turns toward sound sources + tremor
+    rig.customSwayPivot.rotation.y = headSnapYawOffset + rapidHeadTremor + jitterY;
+
+    // Vertical footstep bobbing: body drops and recoils on each limping step
+    const verticalBob = Math.abs(Math.sin(phase)) * (isChasing ? 0.075 : 0.038) * strideAmp;
+    rig.customSwayPivot.position.y = verticalBob;
+
+    // Lateral hip shift
+    rig.customSwayPivot.position.x = Math.sin(phase) * (isChasing ? 0.05 : 0.022) * strideAmp;
+
+    // Crooked nurse hat twitch
+    if (rig.customHat) {
+      rig.customHat.rotation.z = 0.28 + Math.sin(elapsed * 6.2) * 0.05 + jitterZ * 0.3;
+    }
+
+    return stepSin;
+  }
+
+  // 2. Procedural Fallback Animation
   const jitterA = (Math.random() - 0.5) * (isChasing ? 0.28 : 0.09);
   const jitterB = (Math.random() - 0.5) * (isChasing ? 0.24 : 0.08);
 
   rig.rightHip.rotation.x = Math.sin(phase) * strideAmp;
   rig.leftHip.rotation.x = -Math.sin(phase) * strideAmp * 0.65 - 0.1;
 
-  // Hyper-extended / awkward inverted knee snaps
   rig.rightKnee.rotation.x = -0.18 + Math.max(0, Math.cos(phase) * strideAmp * 0.85);
   rig.leftKnee.rotation.x = 0.25 + jitterA * 0.4;
 
@@ -765,16 +972,14 @@ export function animateTwistedNurse(
   rig.spine.rotation.x = (isChasing ? 0.4 : 0.24) + jitterB * 0.35;
   rig.spine.rotation.z = 0.1 + Math.sin(effectiveTime * 3.2) * 0.08 + jitterA * 0.45;
 
-  // 180-degree sound-snap + violent crooked neck angle
   rig.neckPivot.rotation.y = headSnapYawOffset + jitterA * 0.55;
   rig.headGroup.rotation.z = -0.34 + Math.sin(effectiveTime * 4.5) * 0.16 + jitterB * 1.4;
   rig.headGroup.rotation.x = isChasing ? -0.28 : 0.12;
 
-  // Backward-bent elbows & dragging bone-saw arm
   if (isChasing) {
     rig.leftShoulder.rotation.x = -1.35 + Math.sin(phase * 1.3) * 0.38;
     rig.leftShoulder.rotation.z = 0.35 + jitterA;
-    rig.leftElbow.rotation.x = 0.52 + jitterB; // Backward-bent elbow!
+    rig.leftElbow.rotation.x = 0.52 + jitterB;
 
     rig.rightShoulder.rotation.x = -0.42 + Math.cos(phase) * 0.28;
     rig.rightShoulder.rotation.z = -0.28 + jitterB;
@@ -793,7 +998,7 @@ export function animateTwistedNurse(
     rig.tatteredHem[i].rotation.x = 0.09 + Math.sin(phase + i) * 0.08;
   }
 
-  return Math.sin(phase);
+  return stepSin;
 }
 
 /**

@@ -2604,7 +2604,8 @@ export class BackroomsEngine {
       this.totalRuntime,
       moveSpeed,
       this.nurseState,
-      this.nurseHeadSnapOffset
+      this.nurseHeadSnapOffset,
+      delta
     );
 
     if (this.prevNurseStepSin >= 0 && stepSin < 0) {
@@ -2729,7 +2730,7 @@ export class BackroomsEngine {
       }
     } else if (this.phantomState === 'triggered') {
       this.phantomWaitTimer -= delta;
-      animateTwistedNurse(this.phantomRig, this.totalRuntime * 4.5, 5, 'chase', 0.4);
+      animateTwistedNurse(this.phantomRig, this.totalRuntime * 4.5, 5, 'chase', 0.4, delta);
       if (this.phantomWaitTimer <= 0) {
         this.phantomRig.root.visible = false;
         this.phantomState = 'idle';
@@ -2968,7 +2969,8 @@ export class BackroomsEngine {
           this.totalRuntime * 2.1,
           7.0,
           'chase',
-          Math.sin(this.totalRuntime * 48) * 0.45
+          Math.sin(this.totalRuntime * 48) * 0.45,
+          delta
         );
         this.camera.lookAt(
           this.nurseRig.root.position.x,
@@ -3136,7 +3138,7 @@ export class BackroomsEngine {
       this.nurseRig.root.rotation.y = Math.PI - 0.36;
       const nurseTwitch =
         Math.sin(t * 17.3) > 0.94 ? (Math.sin(t * 43) > 0 ? 0.58 : -0.46) : Math.sin(t * 2.4) * 0.09;
-      animateTwistedNurse(this.nurseRig, t * 0.65, 0.2, 'patrol', nurseTwitch);
+      animateTwistedNurse(this.nurseRig, t * 0.65, 0.2, 'patrol', nurseTwitch, delta);
 
       // 2. Giant Human-Headed Eel slowly slithering across far intersection every 16s
       const cycle = t % 16.0;
