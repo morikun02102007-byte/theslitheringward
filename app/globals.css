@@ -133,10 +133,101 @@ body {
   animation: vhsMenuFlicker 7.5s linear infinite;
 }
 
+@keyframes studioChromaticShimmer {
+  0%,
+  100% {
+    text-shadow:
+      -1px 0 rgba(226, 232, 240, 0.16),
+      1px 0 rgba(56, 189, 248, 0.22),
+      0 0 28px rgba(153, 27, 27, 0.26);
+  }
+  50% {
+    text-shadow:
+      -1.8px 0 rgba(220, 38, 38, 0.35),
+      1.8px 0 rgba(103, 232, 249, 0.3),
+      0 0 36px rgba(153, 27, 27, 0.38);
+  }
+}
+
+@keyframes studioLightFlicker {
+  0% {
+    opacity: 0;
+    filter: brightness(0.75);
+  }
+  18% {
+    opacity: 0.72;
+    filter: brightness(1.06);
+  }
+  23% {
+    opacity: 0.42;
+    filter: brightness(0.84);
+  }
+  31% {
+    opacity: 0.96;
+    filter: brightness(1.08);
+  }
+  52% {
+    opacity: 0.9;
+    filter: brightness(0.98);
+  }
+  55% {
+    opacity: 0.76;
+    filter: brightness(0.9);
+  }
+  60% {
+    opacity: 1;
+    filter: brightness(1.03);
+  }
+  100% {
+    opacity: 1;
+    filter: brightness(1);
+  }
+}
+
+@keyframes studioGrainShift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  25% {
+    transform: translate3d(-1.5%, 1%, 0);
+  }
+  50% {
+    transform: translate3d(1%, -1.5%, 0);
+  }
+  75% {
+    transform: translate3d(-0.8%, -0.8%, 0);
+  }
+}
+
+.studio-chromatic-shimmer {
+  animation: studioChromaticShimmer 2.4s ease-in-out infinite;
+}
+
+.studio-light-flicker {
+  animation: studioLightFlicker 2.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.studio-bros-edge {
+  text-shadow:
+    0 0 22px rgba(153, 27, 27, 0.65),
+    -1.2px 0 rgba(220, 38, 38, 0.45),
+    1.2px 0 rgba(125, 211, 252, 0.25);
+}
+
+.studio-film-grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)' opacity='0.5'/%3E%3C/svg%3E");
+  animation: studioGrainShift 0.22s steps(2, end) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .vhs-tracking-jitter,
   .horror-title-glitch,
-  .vhs-menu-flicker {
+  .vhs-menu-flicker,
+  .studio-chromatic-shimmer,
+  .studio-light-flicker,
+  .studio-film-grain {
     animation: none;
   }
 }
+

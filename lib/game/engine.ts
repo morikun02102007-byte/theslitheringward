@@ -1592,6 +1592,14 @@ export class BackroomsEngine {
     this.audio.unlock();
   }
 
+  public playStudioIntroIfUnlocked(): void {
+    this.audio.playStudioIntro(false);
+  }
+
+  public unlockAndPlayStudioIntro(): void {
+    this.audio.playStudioIntro(true);
+  }
+
   public playUiHover(): void {
     this.audio.playUiHover();
   }

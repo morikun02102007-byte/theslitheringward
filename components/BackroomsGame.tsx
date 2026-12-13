@@ -6,6 +6,7 @@ import { BackroomsEngine } from '@/lib/game/engine';
 import { HudSnapshot } from '@/lib/game/types';
 import GameOverlays from './GameOverlays';
 import MobileControls from './MobileControls';
+import StudioIntro from './StudioIntro';
 import VhsHud from './VhsHud';
 
 const INITIAL_HUD: HudSnapshot = {
@@ -49,6 +50,7 @@ export default function BackroomsGame() {
   const isInitializedRef = useRef(false);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [webglError, setWebglError] = useState<string | null>(null);
+  const [showIntro, setShowIntro] = useState(true);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -126,6 +128,18 @@ export default function BackroomsGame() {
     engineRef.current?.pauseGame();
   }, []);
 
+  const handleIntroAudio = useCallback((fromGesture: boolean) => {
+    if (fromGesture) {
+      engineRef.current?.unlockAndPlayStudioIntro();
+    } else {
+      engineRef.current?.playStudioIntroIfUnlocked();
+    }
+  }, []);
+
+  const handleIntroComplete = useCallback(() => {
+    setShowIntro(false);
+  }, []);
+
   if (webglError) {
     return (
       <main className="w-screen h-screen bg-[#090d0c] text-[#d8f3ff] flex items-center justify-center p-6">
@@ -198,6 +212,13 @@ export default function BackroomsGame() {
           aria-hidden="true"
           className="fixed inset-0 z-40 bg-black pointer-events-none"
           style={{ opacity: Math.min(1, Math.max(0, hud.transitionFade)) }}
+        />
+      )}
+
+      {showIntro && (
+        <StudioIntro
+          onTriggerAudio={handleIntroAudio}
+          onComplete={handleIntroComplete}
         />
       )}
     </main>
