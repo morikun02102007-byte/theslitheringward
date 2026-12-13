@@ -24,6 +24,7 @@ import {
   resolveCircleCollision,
   WALL_HEIGHT,
 } from './maze';
+import { I18N } from './i18n';
 import { CinemaPostProcessor } from './postprocessing';
 import {
   buildHospitalProps,
@@ -42,6 +43,7 @@ import {
   GraphicsQuality,
   HudSnapshot,
   KillerKind,
+  Language,
   PropCollider,
   WorldPoint,
 } from './types';
@@ -175,6 +177,7 @@ export class BackroomsEngine {
 
   // Runtime & Camera Physics state
   private phase: GamePhase = 'menu';
+  private language: Language = 'vi';
   private difficulty: DifficultyMode = 'normal';
   private graphicsQuality: GraphicsQuality = 'ultra';
   private transitionTimer = 0;
@@ -1142,11 +1145,12 @@ export class BackroomsEngine {
       this.mazeGroup.add(pipeInst);
     }
 
-    // 6. Build 3D Hospital Props
+    // 6. Build 3D Hospital Props & Vietnamese Wall Signage / Notice Posters
     const propsBuilt = buildHospitalProps(
       this.mazeData.props,
       this.mazeData.wardSigns,
-      this.textures
+      this.textures,
+      this.mazeData.wallPosters
     );
     this.mazeGroup.add(propsBuilt.group);
     this.propColliders = propsBuilt.colliders;
@@ -1254,7 +1258,7 @@ export class BackroomsEngine {
     this.stamina = 100;
     this.exhausted = false;
     this.sanity = 100;
-    this.setPrompt('CHECK THE RECEPTION DESK FOR A LIGHT SOURCE', 4.6);
+    this.setPrompt(I18N[this.language].prompts.checkReception, 4.6);
   }
 
   private pickRandomOpenCell(): WorldPoint {
@@ -1351,8 +1355,9 @@ export class BackroomsEngine {
   public toggleFlashlight(): void {
     if (this.phase !== 'playing') return;
     this.audio.unlock();
+    const tPrompts = I18N[this.language].prompts;
     if (!this.hasFlashlight) {
-      this.setPrompt('NO FLASHLIGHT — SEARCH THE RECEPTION DESK', 2.4);
+      this.setPrompt(tPrompts.noFlashlight, 2.4);
       this.emitHud();
       return;
     }
@@ -1364,7 +1369,7 @@ export class BackroomsEngine {
       this.flashlightOn = false;
       this.audio.playFlashlightClick(false);
       this.setPrompt(
-        this.batteriesCount > 0 ? 'BATTERY EMPTY — PRESS 2 TO RELOAD' : 'BATTERY DEPLETED',
+        this.batteriesCount > 0 ? tPrompts.batteryEmptyReload : tPrompts.batteryDepleted,
         2.4
       );
     }
@@ -1373,16 +1378,17 @@ export class BackroomsEngine {
 
   public useBattery(): void {
     if (this.phase !== 'playing') return;
+    const tPrompts = I18N[this.language].prompts;
     if (!this.hasFlashlight) {
-      this.setPrompt('FIND A FLASHLIGHT FIRST', 2.0);
+      this.setPrompt(tPrompts.findFlashlightFirst, 2.0);
       return;
     }
     if (this.batteriesCount <= 0) {
-      this.setPrompt('NO SPARE BATTERIES', 2.0);
+      this.setPrompt(tPrompts.noSpareBatteries, 2.0);
       return;
     }
     if (this.battery >= 98) {
-      this.setPrompt('FLASHLIGHT ALREADY FULL', 1.8);
+      this.setPrompt(tPrompts.flashlightFull, 1.8);
       return;
     }
     this.audio.unlock();
@@ -1390,7 +1396,7 @@ export class BackroomsEngine {
     this.battery = Math.min(100, this.battery + 65);
     this.audio.playItemPickup('battery');
     this.openInventory(2.0);
-    this.setPrompt('BATTERY RELOADED', 2.0);
+    this.setPrompt(tPrompts.batteryReloaded, 2.0);
     this.emitHud();
   }
 
@@ -1404,17 +1410,19 @@ export class BackroomsEngine {
     item.floatingPart.visible = false;
     if (item.glintLight) item.glintLight.intensity = 0;
 
+    const tPrompts = I18N[this.language].prompts;
+
     if (item.kind === 'flashlight') {
       this.hasFlashlight = true;
       this.flashlightOn = true;
       this.battery = 100;
       this.audio.playItemPickup('flashlight');
-      this.setPrompt('FLASHLIGHT ACQUIRED — [F] TO TOGGLE', 3.4);
+      this.setPrompt(tPrompts.flashlightAcquired, 3.4);
       this.openInventory(2.2);
     } else if (item.kind === 'battery') {
       this.batteriesCount += 1;
       this.audio.playItemPickup('battery');
-      this.setPrompt('ALKALINE BATTERIES — [2] TO RELOAD', 2.4);
+      this.setPrompt(tPrompts.batteryAcquired, 2.4);
       this.openInventory(2.0);
     } else if (item.kind === 'key') {
       this.keysCollected += 1;
@@ -1435,16 +1443,15 @@ export class BackroomsEngine {
           this.exitDoorRig.exitLight.color.setHex(0x22c55e);
           this.exitDoorRig.exitLight.intensity = 3.6;
         }
-        this.setPrompt('ALL 5 KEYS FOUND — SOUTH ELEVATOR UNLOCKED', 5.2);
+        this.setPrompt(tPrompts.allKeysFound, 5.2);
       } else {
-        this.setPrompt(`KEY & TAPE ${this.keysCollected} / ${TOTAL_KEYS}`, 2.6);
+        this.setPrompt(tPrompts.keyProgress(this.keysCollected, TOTAL_KEYS), 2.6);
       }
       this.openInventory(2.0);
     } else {
       this.throwablesQueue.push(item.kind);
       this.audio.playItemPickup(item.kind);
-      const label = item.kind === 'bottle' ? 'GLASS BOTTLE' : 'CHALKBOARD ERASER';
-      this.setPrompt(`${label} — [G / RIGHT-CLICK] TO THROW DISTRACTION`, 2.8);
+      this.setPrompt(tPrompts.throwableAcquired(item.kind), 2.8);
       this.openInventory(2.0);
     }
 
@@ -1457,7 +1464,7 @@ export class BackroomsEngine {
     if (this.phase !== 'playing') return;
     const kind = this.throwablesQueue.shift();
     if (!kind) {
-      this.setPrompt('NO THROWABLE ITEMS', 1.8);
+      this.setPrompt(I18N[this.language].prompts.noThrowables, 1.8);
       this.emitHud();
       return;
     }
@@ -1607,6 +1614,13 @@ export class BackroomsEngine {
   public playUiSelect(heavy = false): void {
     this.audio.unlock();
     this.audio.playUiSelect(heavy);
+  }
+
+  public toggleLanguage(): void {
+    this.audio.unlock();
+    this.audio.playUiSelect(false);
+    this.language = this.language === 'vi' ? 'en' : 'vi';
+    this.emitHud();
   }
 
   public cycleDifficulty(): void {
@@ -2041,8 +2055,9 @@ export class BackroomsEngine {
       if (this.battery <= 0.1) {
         this.flashlightOn = false;
         this.audio.playFlashlightClick(false);
+        const tPrompts = I18N[this.language].prompts;
         this.setPrompt(
-          this.batteriesCount > 0 ? 'BATTERY EMPTY — PRESS 2 TO RELOAD' : 'BATTERY DEPLETED',
+          this.batteriesCount > 0 ? tPrompts.batteryEmptyReload : tPrompts.batteryDepleted,
           2.4
         );
       }
@@ -2192,14 +2207,7 @@ export class BackroomsEngine {
 
     this.interactTarget = bestTarget;
     if (bestTarget) {
-      const labelMap = {
-        flashlight: 'FLASHLIGHT',
-        battery: 'BATTERIES',
-        key: 'KEY & TAPE',
-        bottle: 'GLASS BOTTLE',
-        eraser: 'ERASER',
-      } as const;
-      this.interactPrompt = labelMap[bestTarget.kind];
+      this.interactPrompt = I18N[this.language].prompts.interactLabels[bestTarget.kind];
     } else {
       this.interactPrompt = null;
     }
@@ -2264,7 +2272,7 @@ export class BackroomsEngine {
         this.emitHud();
       } else {
         this.setPrompt(
-          `ELEVATOR LOCKED · ${TOTAL_KEYS - this.keysCollected} KEYS REMAINING`,
+          I18N[this.language].prompts.elevatorLocked(TOTAL_KEYS - this.keysCollected),
           1.8
         );
       }
@@ -3029,6 +3037,7 @@ export class BackroomsEngine {
     const { minDistance, activeState } = this.getCombinedEntityState();
     this.onHudUpdate({
       phase: this.phase,
+      language: this.language,
       difficulty: this.difficulty,
       graphicsQuality: this.graphicsQuality,
       transitionFade: this.transitionFade,

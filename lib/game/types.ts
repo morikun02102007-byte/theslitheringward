@@ -11,6 +11,8 @@ export type DifficultyMode = 'normal' | 'nightmare';
 
 export type GraphicsQuality = 'performance' | 'balanced' | 'ultra';
 
+export type Language = 'vi' | 'en';
+
 export type EntityAlertState = 'patrol' | 'investigate' | 'chase';
 
 export type KillerKind = 'eel' | 'nurse';
@@ -19,6 +21,7 @@ export type WorldItemKind = 'flashlight' | 'battery' | 'key' | 'bottle' | 'erase
 
 export interface HudSnapshot {
   phase: GamePhase;
+  language: Language;
   difficulty: DifficultyMode;
   graphicsQuality: GraphicsQuality;
   transitionFade: number;

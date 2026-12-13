@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Cormorant_Garamond, DM_Sans, IBM_Plex_Mono } from 'next/font/google';
+import { Be_Vietnam_Pro, JetBrains_Mono, Oswald } from 'next/font/google';
 import './globals.css';
 
 export const viewport: Viewport = {
@@ -10,42 +10,42 @@ export const viewport: Viewport = {
   viewportFit: 'cover',
 };
 
-const cormorantGaramond = Cormorant_Garamond({
-  subsets: ['latin'],
+const oswald = Oswald({
+  subsets: ['latin', 'vietnamese'],
   weight: ['600', '700'],
   variable: '--font-display',
   display: 'swap',
 });
 
-const dmSans = DM_Sans({
-  subsets: ['latin'],
-  weight: ['400', '500', '700'],
+const beVietnamPro = Be_Vietnam_Pro({
+  subsets: ['latin', 'vietnamese'],
+  weight: ['400', '500', '600', '700'],
   variable: '--font-sans',
   display: 'swap',
 });
 
-const ibmPlexMono = IBM_Plex_Mono({
-  subsets: ['latin'],
+const jetBrainsMono = JetBrains_Mono({
+  subsets: ['latin', 'vietnamese'],
   weight: ['400', '500', '600'],
   variable: '--font-mono',
   display: 'swap',
 });
 
 export const metadata: Metadata = {
-  title: 'THE SLITHERING WARD',
+  title: 'KHU BỆNH ÁN BỎ HOANG — THE SLITHERING WARD',
   description:
-    'THE SLITHERING WARD — A procedural 3D first-person found-footage horror game set inside an abandoned liminal hospital.',
+    'KHU BỆNH ÁN BỎ HOANG — Game kinh dị góc nhìn thứ nhất 3D lấy bối cảnh khu bệnh viện bỏ hoang.',
   openGraph: {
-    title: 'THE SLITHERING WARD',
+    title: 'KHU BỆNH ÁN BỎ HOANG — THE SLITHERING WARD',
     description:
-      'THE SLITHERING WARD — Stay quiet. Don’t look down. Escape the abandoned hospital wing.',
+      'KHU BỆNH ÁN BỎ HOANG — Giữ im lặng. Đừng nhìn xuống đất. Thoát khỏi khu bệnh viện bỏ hoang.',
     type: 'website',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'THE SLITHERING WARD',
+    title: 'KHU BỆNH ÁN BỎ HOANG — THE SLITHERING WARD',
     description:
-      'THE SLITHERING WARD — Stay quiet. Don’t look down. Escape the abandoned hospital wing.',
+      'KHU BỆNH ÁN BỎ HOANG — Giữ im lặng. Đừng nhìn xuống đất. Thoát khỏi khu bệnh viện bỏ hoang.',
   },
 };
 
@@ -56,8 +56,8 @@ export default function RootLayout({
 }) {
   return (
     <html
-      lang="en"
-      className={`${cormorantGaramond.variable} ${dmSans.variable} ${ibmPlexMono.variable} dark`}
+      lang="vi"
+      className={`${oswald.variable} ${beVietnamPro.variable} ${jetBrainsMono.variable} dark`}
     >
       <body
         suppressHydrationWarning

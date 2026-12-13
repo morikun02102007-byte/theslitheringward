@@ -11,8 +11,11 @@ import {
   Send,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { I18N } from '@/lib/game/i18n';
+import { Language } from '@/lib/game/types';
 
 interface MobileControlsProps {
+  language: Language;
   hasFlashlight: boolean;
   flashlightOn: boolean;
   crouching: boolean;
@@ -36,6 +39,7 @@ const KNOB_MAX_TRAVEL = 42;
 const SPRINT_THRESHOLD = 0.8;
 
 export default function MobileControls({
+  language,
   hasFlashlight,
   flashlightOn,
   crouching,
@@ -53,6 +57,7 @@ export default function MobileControls({
   onOpenInventory,
   onPause,
 }: MobileControlsProps) {
+  const t = I18N[language].mobile;
   const joystickRef = useRef<HTMLDivElement | null>(null);
   const joyTouchIdRef = useRef<number | null>(null);
   const joyMouseDownRef = useRef(false);
@@ -309,7 +314,7 @@ export default function MobileControls({
         aria-label="Open inventory drawer"
       >
         <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
-        <span>BAG</span>
+        <span className="whitespace-nowrap">{t.bag}</span>
       </button>
 
       {/* Screen-Edge Peek / Lean Left Zone */}
@@ -459,8 +464,8 @@ export default function MobileControls({
             aria-label="Throw distraction"
           >
             <Send className="w-4 h-4" aria-hidden="true" />
-            <span className="font-mono text-[9px] font-semibold tracking-wider">
-              THROW
+            <span className="font-mono text-[9px] font-semibold tracking-wider whitespace-nowrap">
+              {t.throw}
             </span>
           </button>
         )}
@@ -481,8 +486,8 @@ export default function MobileControls({
           aria-label="Toggle crouch and hide"
         >
           <ArrowDownToLine className="w-4 h-4" aria-hidden="true" />
-          <span className="font-mono text-[9px] font-semibold tracking-wider">
-            {crouching ? 'HIDE' : 'CROUCH'}
+          <span className="font-mono text-[9px] font-semibold tracking-wider whitespace-nowrap">
+            {crouching ? t.hide : t.crouch}
           </span>
         </button>
 
@@ -505,8 +510,8 @@ export default function MobileControls({
             aria-label="Toggle flashlight"
           >
             <Flashlight className="w-5 h-5" aria-hidden="true" />
-            <span className="font-mono text-[9px] font-semibold tracking-wider">
-              {flashlightOn ? 'ON' : 'OFF'}
+            <span className="font-mono text-[9px] font-semibold tracking-wider whitespace-nowrap">
+              {flashlightOn ? t.on : t.off}
             </span>
           </button>
         )}

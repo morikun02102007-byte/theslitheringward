@@ -11,6 +11,7 @@ import VhsHud from './VhsHud';
 
 const INITIAL_HUD: HudSnapshot = {
   phase: 'menu',
+  language: 'vi',
   difficulty: 'normal',
   graphicsQuality: 'ultra',
   transitionFade: 0,
@@ -146,9 +147,9 @@ export default function BackroomsGame() {
         <div className="max-w-md border border-red-500/35 bg-[#0e1513] p-6 space-y-3">
           <div className="flex items-center gap-2 font-mono text-xs text-red-400">
             <AlertTriangle className="w-4 h-4" aria-hidden="true" />
-            <span>RENDERER INITIALIZATION FAILED</span>
+            <span>KHỞI TẠO ĐỒ HỌA THẤT BẠI</span>
           </div>
-          <h1 className="font-display text-2xl font-bold">WebGL Unavailable</h1>
+          <h1 className="font-display text-2xl font-bold">Không hỗ trợ WebGL</h1>
           <p className="text-sm text-[#d8f3ff]/75">{webglError}</p>
         </div>
       </main>
@@ -173,6 +174,7 @@ export default function BackroomsGame() {
 
       {hud.touchControlsActive && hud.phase === 'playing' && (
         <MobileControls
+          language={hud.language}
           hasFlashlight={hud.hasFlashlight}
           flashlightOn={hud.flashlightOn}
           crouching={hud.crouching}
@@ -199,6 +201,7 @@ export default function BackroomsGame() {
         onRestart={() => engineRef.current?.startNewGame()}
         onReturnMenu={() => engineRef.current?.returnToMenu()}
         onToggleMute={() => engineRef.current?.toggleMute()}
+        onToggleLanguage={() => engineRef.current?.toggleLanguage()}
         onToggleTouchControls={(enabled) => engineRef.current?.setTouchControlsEnabled(enabled)}
         onSensitivityChange={(v) => engineRef.current?.setSensitivity(v)}
         onCycleDifficulty={() => engineRef.current?.cycleDifficulty()}
@@ -217,6 +220,7 @@ export default function BackroomsGame() {
 
       {showIntro && (
         <StudioIntro
+          language={hud.language}
           onTriggerAudio={handleIntroAudio}
           onComplete={handleIntroComplete}
         />

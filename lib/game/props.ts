@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HospitalPropPlacement } from './maze';
+import { HospitalPropPlacement, WallPosterPlacement } from './maze';
 import { ensureAoUv1, ProceduralTextureSet } from './textures';
 import { PropCollider, WorldItemKind } from './types';
 
@@ -82,7 +82,8 @@ function makeRotatedAABB(
 export function buildHospitalProps(
   placements: HospitalPropPlacement[],
   signs: { x: number; z: number; rotationY: number; signIndex: number }[],
-  textures: ProceduralTextureSet
+  textures: ProceduralTextureSet,
+  posters: WallPosterPlacement[] = []
 ): HospitalPropsResult {
   const group = new THREE.Group();
   const colliders: PropCollider[] = [];
@@ -556,6 +557,34 @@ export function buildHospitalProps(
     signGrp.add(face);
 
     group.add(signGrp);
+  }
+
+  // Aged Vietnamese Hospital Notice Posters & Yellowed Patient Charts
+  if (posters.length > 0 && textures.wallPosterMaps.length > 0) {
+    const posterGeo = trackGeo(new THREE.PlaneGeometry(0.54, 0.78));
+    const posterMats = textures.wallPosterMaps.map((tex) =>
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          map: tex,
+          roughness: 0.9,
+          metalness: 0.02,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        })
+      )
+    );
+
+    for (const p of posters) {
+      const mat = posterMats[p.posterIndex % posterMats.length];
+      const sheet = new THREE.Mesh(posterGeo, mat);
+      sheet.position.set(p.x, 1.54, p.z);
+      sheet.rotation.order = 'YXZ';
+      sheet.rotation.y = p.rotationY;
+      sheet.rotation.z = p.tilt;
+      sheet.receiveShadow = true;
+      group.add(sheet);
+    }
   }
 
   return {

@@ -57,6 +57,7 @@ export interface ProceduralTextureSet {
   exitLockedMap: THREE.CanvasTexture;
   exitUnlockedMap: THREE.CanvasTexture;
   wardSignMaps: THREE.CanvasTexture[];
+  wallPosterMaps: THREE.CanvasTexture[];
   dispose: () => void;
 }
 
@@ -1009,32 +1010,35 @@ function drawExitSign(maxAnisotropy: number, unlocked: boolean): THREE.CanvasTex
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#0f1412';
+  ctx.fillStyle = '#0c1210';
   ctx.fillRect(0, 0, w, h);
 
   ctx.strokeStyle = unlocked ? '#4ade80' : '#991b1b';
   ctx.lineWidth = 10;
   ctx.strokeRect(12, 12, w - 24, h - 24);
 
+  const fontStack = '"Be Vietnam Pro", "Oswald", system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
   if (unlocked) {
     ctx.shadowColor = '#22c55e';
     ctx.shadowBlur = 22;
     ctx.fillStyle = '#4ade80';
-    ctx.font = 'bold 92px monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('EXIT', w / 2, h / 2 - 18);
-    ctx.font = '600 30px monospace';
-    ctx.fillText('ELEVATOR OPEN', w / 2, h / 2 + 56);
+    ctx.font = `700 46px ${fontStack}`;
+    ctx.fillText('LỐI THOÁT HIỂM', w / 2, h / 2 - 22, w - 48);
+    ctx.font = `600 26px ${fontStack}`;
+    ctx.fillText('THANG MÁY ĐÃ MỞ', w / 2, h / 2 + 44, w - 48);
   } else {
+    ctx.shadowColor = '#dc2626';
+    ctx.shadowBlur = 14;
     ctx.fillStyle = '#ef4444';
-    ctx.font = 'bold 68px monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('ELEVATOR', w / 2, h / 2 - 24);
+    ctx.font = `700 46px ${fontStack}`;
+    ctx.fillText('LỐI THOÁT HIỂM', w / 2, h / 2 - 22, w - 48);
+    ctx.shadowBlur = 0;
     ctx.fillStyle = '#fca5a5';
-    ctx.font = '600 28px monospace';
-    ctx.fillText('5 KEYCARDS REQ.', w / 2, h / 2 + 48);
+    ctx.font = `600 24px ${fontStack}`;
+    ctx.fillText('CẦN 5 CHÌA KHÓA', w / 2, h / 2 + 44, w - 48);
   }
 
   const tex = configureTexture(canvas, 1, 1, maxAnisotropy, true);
@@ -1043,7 +1047,12 @@ function drawExitSign(maxAnisotropy: number, unlocked: boolean): THREE.CanvasTex
   return tex;
 }
 
-function drawWardSign(maxAnisotropy: number, label: string, sublabel: string): THREE.CanvasTexture {
+function drawWardSign(
+  maxAnisotropy: number,
+  label: string,
+  sublabel: string,
+  tone: 'cyan' | 'red' | 'amber' | 'green' = 'cyan'
+): THREE.CanvasTexture {
   const w = 512;
   const h = 192;
   const canvas = document.createElement('canvas');
@@ -1051,22 +1060,219 @@ function drawWardSign(maxAnisotropy: number, label: string, sublabel: string): T
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#18221e';
+  const palette = {
+    cyan: { bg: '#15201c', border: '#6c8b7e', title: '#d8f3ff', sub: '#8eb6a7' },
+    red: { bg: '#1b1112', border: '#8f3838', title: '#fca5a5', sub: '#d48484' },
+    amber: { bg: '#1c1910', border: '#9c772e', title: '#fde68a', sub: '#c7a45a' },
+    green: { bg: '#111f16', border: '#3e8c5b', title: '#86efac', sub: '#6bc28c' },
+  }[tone];
+
+  ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, w, h);
 
-  ctx.strokeStyle = '#738f82';
+  ctx.strokeStyle = palette.border;
   ctx.lineWidth = 8;
   ctx.strokeRect(10, 10, w - 20, h - 20);
 
-  ctx.fillStyle = '#d8f3ff';
-  ctx.font = 'bold 64px monospace';
+  // Subtle weathered corner rivets
+  ctx.fillStyle = 'rgba(20, 24, 22, 0.85)';
+  for (const [rx, ry] of [
+    [22, 22],
+    [w - 22, 22],
+    [22, h - 22],
+    [w - 22, h - 22],
+  ]) {
+    ctx.beginPath();
+    ctx.arc(rx, ry, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const fontStack = '"Be Vietnam Pro", "Oswald", system-ui, -apple-system, sans-serif';
+  ctx.fillStyle = palette.title;
+  ctx.font = `700 ${label.length > 16 ? 34 : 44}px ${fontStack}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(label, w / 2, h / 2 - 18);
+  ctx.fillText(label, w / 2, h / 2 - 20, w - 44);
 
-  ctx.fillStyle = '#8cb3a4';
-  ctx.font = '600 26px monospace';
-  ctx.fillText(sublabel, w / 2, h / 2 + 46);
+  ctx.fillStyle = palette.sub;
+  ctx.font = `600 20px ${fontStack}`;
+  ctx.fillText(sublabel, w / 2, h / 2 + 40, w - 48);
+
+  const tex = configureTexture(canvas, 1, 1, maxAnisotropy, true);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+/**
+ * Faded Vietnamese Hospital Notice Posters & Yellowed Patient Charts for corridor walls.
+ */
+function drawVietnameseHospitalNotice(
+  maxAnisotropy: number,
+  variant: 0 | 1 | 2
+): THREE.CanvasTexture {
+  const w = 256;
+  const h = 384;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  const rand = mulberry32(3090 + variant * 137);
+  const fontStack = '"Be Vietnam Pro", system-ui, -apple-system, sans-serif';
+
+  // Aged yellowed damp paper base
+  ctx.fillStyle = variant === 1 ? '#b7c1b3' : variant === 2 ? '#cec39e' : '#c6bda0';
+  ctx.fillRect(0, 0, w, h);
+
+  // Paper wear & water stains
+  for (let i = 0; i < 16; i++) {
+    const sx = rand() * w;
+    const sy = rand() * h;
+    const sr = 24 + rand() * 72;
+    const g = ctx.createRadialGradient(sx, sy, 2, sx, sy, sr);
+    g.addColorStop(0, 'rgba(62, 50, 32, 0.24)');
+    g.addColorStop(1, 'rgba(62, 50, 32, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Masking tape strips at top corners
+  ctx.fillStyle = 'rgba(182, 166, 120, 0.72)';
+  ctx.save();
+  ctx.translate(28, 12);
+  ctx.rotate(-0.35);
+  ctx.fillRect(-20, -7, 40, 14);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(w - 28, 12);
+  ctx.rotate(0.35);
+  ctx.fillRect(-20, -7, 40, 14);
+  ctx.restore();
+
+  ctx.strokeStyle = 'rgba(42, 46, 40, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(10, 10, w - 20, h - 20);
+
+  if (variant === 0) {
+    // Urgent Quarantine Notice Poster
+    ctx.fillStyle = '#7f1d1d';
+    ctx.fillRect(18, 26, w - 36, 44);
+    ctx.fillStyle = '#f1e8d8';
+    ctx.font = `700 20px ${fontStack}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('THÔNG BÁO KHẨN', w / 2, 48, w - 48);
+
+    ctx.fillStyle = '#202622';
+    ctx.font = `700 15px ${fontStack}`;
+    ctx.fillText('KHU CÁCH LY ĐẶC BIỆT', w / 2, 102, w - 40);
+
+    ctx.fillStyle = '#333b35';
+    ctx.font = `500 12px ${fontStack}`;
+    ctx.fillText('NGHIÊM CẤM TỰ Ý RỜI PHÒNG', w / 2, 134, w - 40);
+    ctx.fillText('SAU 22:00 GIỜ ĐÊM', w / 2, 154, w - 40);
+
+    for (let y = 186; y <= 246; y += 20) {
+      ctx.fillStyle = 'rgba(44, 52, 46, 0.35)';
+      ctx.fillRect(32, y, w - 64 - rand() * 32, 6);
+    }
+
+    // Faded red quarantine stamp
+    ctx.save();
+    ctx.translate(w / 2 + 12, 304);
+    ctx.rotate(-0.18);
+    ctx.strokeStyle = 'rgba(153, 27, 27, 0.72)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(-72, -22, 144, 44);
+    ctx.fillStyle = 'rgba(153, 27, 27, 0.78)';
+    ctx.font = `700 16px ${fontStack}`;
+    ctx.fillText('ĐÃ NIÊM PHONG', 0, 1, 132);
+    ctx.restore();
+  } else if (variant === 1) {
+    // Hospital Silence & Anomaly Protocol Poster
+    ctx.fillStyle = '#1f2b25';
+    ctx.fillRect(18, 26, w - 36, 42);
+    ctx.fillStyle = '#d8e8dc';
+    ctx.font = `700 17px ${fontStack}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('NỘI QUY BỆNH VIỆN', w / 2, 47, w - 44);
+
+    // Medical red cross symbol
+    ctx.fillStyle = 'rgba(153, 27, 27, 0.78)';
+    ctx.fillRect(w / 2 - 7, 88, 14, 40);
+    ctx.fillRect(w / 2 - 20, 101, 40, 14);
+
+    ctx.fillStyle = '#202824';
+    ctx.font = `700 14px ${fontStack}`;
+    ctx.fillText('GIỮ IM LẶNG TUYỆT ĐỐI', w / 2, 158, w - 40);
+    ctx.font = `500 12px ${fontStack}`;
+    ctx.fillStyle = '#333e38';
+    ctx.fillText('KHÔNG TẠO TIẾNG ĐỘNG MẠNH', w / 2, 186, w - 40);
+    ctx.fillText('BÁO CÁO NGAY DẤU HIỆU LẠ', w / 2, 208, w - 40);
+
+    for (let y = 242; y <= 322; y += 18) {
+      ctx.fillStyle = 'rgba(38, 46, 42, 0.32)';
+      ctx.fillRect(30, y, w - 60 - rand() * 38, 5);
+    }
+  } else {
+    // Yellowed Patient Chart / Medical Record Sheet
+    ctx.fillStyle = '#1f2421';
+    ctx.font = `700 16px ${fontStack}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('PHIẾU THEO DÕI BỆNH ÁN', 24, 38, w - 48);
+
+    ctx.fillStyle = '#7f1d1d';
+    ctx.font = `600 12px ${fontStack}`;
+    ctx.fillText('MÃ HỒ SƠ: 09-NHÀ XÁC', 24, 64, w - 48);
+
+    ctx.strokeStyle = 'rgba(50, 56, 52, 0.4)';
+    ctx.lineWidth = 1.5;
+    for (let y = 92; y <= 240; y += 26) {
+      ctx.beginPath();
+      ctx.moveTo(22, y);
+      ctx.lineTo(w - 22, y);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = '#2b322e';
+    ctx.font = `500 12px ${fontStack}`;
+    ctx.fillText('TRIỆU CHỨNG: CO GIẬT', 24, 110, w - 48);
+    ctx.fillText('TÌNH TRẠNG: MẤT TÍCH', 24, 136, w - 48);
+    ctx.fillStyle = '#7f1d1d';
+    ctx.fillText('CẢNH BÁO: KHÔNG MỞ CỬA', 24, 162, w - 48);
+
+    // Jagged ECG waveform that flatlines
+    ctx.strokeStyle = '#7f1d1d';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(24, 286);
+    ctx.lineTo(54, 286);
+    ctx.lineTo(66, 256);
+    ctx.lineTo(78, 314);
+    ctx.lineTo(90, 266);
+    ctx.lineTo(104, 286);
+    ctx.lineTo(128, 286);
+    ctx.lineTo(136, 272);
+    ctx.lineTo(146, 294);
+    ctx.lineTo(154, 286);
+    ctx.lineTo(w - 24, 286);
+    ctx.stroke();
+
+    // Dried dark stain blotch
+    const stain = ctx.createRadialGradient(184, 324, 4, 184, 324, 38);
+    stain.addColorStop(0, 'rgba(68, 16, 16, 0.56)');
+    stain.addColorStop(1, 'rgba(68, 16, 16, 0)');
+    ctx.fillStyle = stain;
+    ctx.beginPath();
+    ctx.arc(184, 324, 38, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  addMicroGrain(ctx, w, rand, 12);
 
   const tex = configureTexture(canvas, 1, 1, maxAnisotropy, true);
   tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -1696,10 +1902,16 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   const exitLockedMap = drawExitSign(maxAnisotropy, false);
   const exitUnlockedMap = drawExitSign(maxAnisotropy, true);
   const wardSignMaps = [
-    drawWardSign(maxAnisotropy, 'WARD A', 'GENERAL RECOVERY'),
-    drawWardSign(maxAnisotropy, 'WARD B', 'ISOLATION WING'),
-    drawWardSign(maxAnisotropy, 'EXAM 02', 'AUTHORIZED ONLY'),
-    drawWardSign(maxAnisotropy, 'EXIT →', 'ELEVATOR ACCESS'),
+    drawWardSign(maxAnisotropy, 'KHU CÁCH LY ĐẶC BIỆT', 'TẦNG HẦM · HẠN CHẾ RA VÀO', 'cyan'),
+    drawWardSign(maxAnisotropy, 'PHÒNG CẤP CỨU', 'TRỰC 24/24 · CHỈ NHÂN VIÊN Y TẾ', 'cyan'),
+    drawWardSign(maxAnisotropy, 'NHÀ XÁC', 'KHU BẢO QUẢN TỬ THI', 'red'),
+    drawWardSign(maxAnisotropy, 'CẤM PHẬN SỰ MIỄN VÀO', 'NGUY HIỂM SINH HỌC', 'amber'),
+    drawWardSign(maxAnisotropy, 'LỐI THOÁT HIỂM →', 'THANG MÁY PHÍA NAM', 'green'),
+  ];
+  const wallPosterMaps = [
+    drawVietnameseHospitalNotice(maxAnisotropy, 0),
+    drawVietnameseHospitalNotice(maxAnisotropy, 1),
+    drawVietnameseHospitalNotice(maxAnisotropy, 2),
   ];
 
   return {
@@ -1759,6 +1971,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     exitLockedMap,
     exitUnlockedMap,
     wardSignMaps,
+    wallPosterMaps,
     dispose: () => {
       wall.map.dispose();
       wall.normal.dispose();
@@ -1805,6 +2018,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       exitLockedMap.dispose();
       exitUnlockedMap.dispose();
       wardSignMaps.forEach((t) => t.dispose());
+      wallPosterMaps.forEach((t) => t.dispose());
     },
   };
 }

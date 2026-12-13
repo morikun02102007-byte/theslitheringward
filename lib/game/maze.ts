@@ -31,6 +31,14 @@ export interface WardSignPlacement {
   signIndex: number;
 }
 
+export interface WallPosterPlacement {
+  x: number;
+  z: number;
+  rotationY: number;
+  posterIndex: number;
+  tilt: number;
+}
+
 export interface WorldItemPlacement {
   kind: WorldItemKind;
   x: number;
@@ -65,6 +73,7 @@ export interface MazeData {
   pipeSegments: { x: number; z: number; rotY: number }[];
   props: HospitalPropPlacement[];
   wardSigns: WardSignPlacement[];
+  wallPosters: WallPosterPlacement[];
 }
 
 export function gridToWorld(gx: number, gz: number): WorldPoint {
@@ -526,33 +535,33 @@ export function generateMaze(totalKeys = 5, difficulty: DifficultyMode = 'normal
     }
   }
 
-  // 9. Ward Wall Signs
-  const wardSigns: WardSignPlacement[] = [
-    {
-      x: gridToWorld(8, 7).x,
-      z: gridToWorld(8, 7).z - CELL_SIZE * 0.48,
-      rotationY: 0,
-      signIndex: 0,
-    },
-    {
-      x: gridToWorld(18, 7).x,
-      z: gridToWorld(18, 7).z - CELL_SIZE * 0.48,
-      rotationY: 0,
-      signIndex: 1,
-    },
-    {
-      x: gridToWorld(13, 14).x + CELL_SIZE * 0.48,
-      z: gridToWorld(13, 14).z,
-      rotationY: -Math.PI / 2,
-      signIndex: 2,
-    },
-    {
-      x: gridToWorld(13, 19).x,
-      z: gridToWorld(13, 19).z - CELL_SIZE * 0.48,
-      rotationY: 0,
-      signIndex: 3,
-    },
+  // 9. Ward Wall Signs (5 Vietnamese Hospital Plaques verified on solid walls)
+  const wardSignSpecs: {
+    gx: number;
+    gz: number;
+    wallDx: number;
+    wallDz: number;
+    rotationY: number;
+    signIndex: number;
+  }[] = [
+    { gx: 8, gz: 7, wallDx: 0, wallDz: -1, rotationY: 0, signIndex: 0 }, // KHU CÁCH LY ĐẶC BIỆT
+    { gx: 19, gz: 7, wallDx: 0, wallDz: -1, rotationY: 0, signIndex: 1 }, // PHÒNG CẤP CỨU
+    { gx: 13, gz: 14, wallDx: 1, wallDz: 0, rotationY: -Math.PI / 2, signIndex: 2 }, // NHÀ XÁC
+    { gx: 15, gz: 19, wallDx: 0, wallDz: -1, rotationY: 0, signIndex: 3 }, // CẤM PHẬN SỰ MIỄN VÀO
+    { gx: 13, gz: 6, wallDx: -1, wallDz: 0, rotationY: Math.PI / 2, signIndex: 4 }, // LỐI THOÁT HIỂM →
   ];
+  const wardSigns: WardSignPlacement[] = [];
+  for (const s of wardSignSpecs) {
+    if (grid[s.gz][s.gx] === 0 && grid[s.gz + s.wallDz][s.gx + s.wallDx] === 1) {
+      const wp = gridToWorld(s.gx, s.gz);
+      wardSigns.push({
+        x: wp.x + s.wallDx * (CELL_SIZE * 0.48),
+        z: wp.z + s.wallDz * (CELL_SIZE * 0.48),
+        rotationY: s.rotationY,
+        signIndex: s.signIndex,
+      });
+    }
+  }
 
   // 10. High Barred Moonlight Transom Windows along solid corridor walls (for Volumetric God-Rays)
   const moonlightWindows: MoonlightWindowPlacement[] = [];
@@ -573,6 +582,60 @@ export function generateMaze(totalKeys = 5, difficulty: DifficultyMode = 'normal
     }
   }
 
+  // 11. Aged Vietnamese Hospital Notices & Yellowed Patient Charts on Solid Walls
+  const posterSpecs: {
+    gx: number;
+    gz: number;
+    wallDx: number;
+    wallDz: number;
+    rotationY: number;
+    posterIndex: number;
+    tilt: number;
+  }[] = [
+    // Reception Lobby & Spine Throat
+    { gx: 12, gz: 2, wallDx: 0, wallDz: -1, rotationY: 0, posterIndex: 1, tilt: -0.02 },
+    { gx: 14, gz: 2, wallDx: 0, wallDz: -1, rotationY: 0, posterIndex: 0, tilt: 0.03 },
+    { gx: 15, gz: 3, wallDx: 1, wallDz: 0, rotationY: -Math.PI / 2, posterIndex: 2, tilt: -0.04 },
+    { gx: 13, gz: 8, wallDx: -1, wallDz: 0, rotationY: Math.PI / 2, posterIndex: 0, tilt: 0.025 },
+    { gx: 13, gz: 12, wallDx: 1, wallDz: 0, rotationY: -Math.PI / 2, posterIndex: 2, tilt: -0.03 },
+    { gx: 13, gz: 17, wallDx: -1, wallDz: 0, rotationY: Math.PI / 2, posterIndex: 1, tilt: 0.02 },
+    { gx: 13, gz: 23, wallDx: 1, wallDz: 0, rotationY: -Math.PI / 2, posterIndex: 0, tilt: -0.035 },
+    // Cross Corridors & Side Wings
+    { gx: 10, gz: 7, wallDx: 0, wallDz: -1, rotationY: 0, posterIndex: 2, tilt: 0.03 },
+    { gx: 16, gz: 7, wallDx: 0, wallDz: -1, rotationY: 0, posterIndex: 0, tilt: -0.025 },
+    { gx: 4, gz: 6, wallDx: -1, wallDz: 0, rotationY: Math.PI / 2, posterIndex: 1, tilt: 0.02 },
+    { gx: 22, gz: 8, wallDx: 1, wallDz: 0, rotationY: -Math.PI / 2, posterIndex: 2, tilt: -0.03 },
+    { gx: 4, gz: 18, wallDx: -1, wallDz: 0, rotationY: Math.PI / 2, posterIndex: 0, tilt: 0.04 },
+    { gx: 22, gz: 20, wallDx: 1, wallDz: 0, rotationY: -Math.PI / 2, posterIndex: 1, tilt: -0.02 },
+    // Inside Patient & Isolation Wards
+    { gx: 8, gz: 3, wallDx: 0, wallDz: -1, rotationY: 0, posterIndex: 2, tilt: 0.045 },
+    { gx: 7, gz: 10, wallDx: 0, wallDz: -1, rotationY: 0, posterIndex: 0, tilt: -0.03 },
+    { gx: 18, gz: 10, wallDx: 0, wallDz: -1, rotationY: 0, posterIndex: 2, tilt: 0.035 },
+    { gx: 8, gz: 15, wallDx: 0, wallDz: -1, rotationY: 0, posterIndex: 1, tilt: -0.02 },
+    { gx: 18, gz: 22, wallDx: 0, wallDz: 1, rotationY: Math.PI, posterIndex: 2, tilt: 0.03 },
+  ];
+
+  const wallPosters: WallPosterPlacement[] = [];
+  for (const ps of posterSpecs) {
+    if (ps.gx === exitCell.gx && ps.gz === exitCell.gz) continue;
+    if (grid[ps.gz][ps.gx] !== 0) continue;
+    if (grid[ps.gz + ps.wallDz]?.[ps.gx + ps.wallDx] !== 1) continue;
+
+    const wp = gridToWorld(ps.gx, ps.gz);
+    const px = wp.x + ps.wallDx * (CELL_SIZE * 0.486);
+    const pz = wp.z + ps.wallDz * (CELL_SIZE * 0.486);
+    const overlapsSign = wardSigns.some((s) => Math.hypot(s.x - px, s.z - pz) < 1.2);
+    if (overlapsSign) continue;
+
+    wallPosters.push({
+      x: px,
+      z: pz,
+      rotationY: ps.rotationY,
+      posterIndex: ps.posterIndex,
+      tilt: ps.tilt,
+    });
+  }
+
   return {
     size,
     grid,
@@ -588,6 +651,7 @@ export function generateMaze(totalKeys = 5, difficulty: DifficultyMode = 'normal
     pipeSegments,
     props,
     wardSigns,
+    wallPosters,
   };
 }
 

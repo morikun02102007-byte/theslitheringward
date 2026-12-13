@@ -2,15 +2,23 @@
 
 import { motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { I18N } from '@/lib/game/i18n';
+import { Language } from '@/lib/game/types';
 
 interface StudioIntroProps {
+  language?: Language;
   onTriggerAudio: (fromGesture: boolean) => void;
   onComplete: () => void;
 }
 
 type IntroPhase = 'black' | 'reveal' | 'fadeout';
 
-export default function StudioIntro({ onTriggerAudio, onComplete }: StudioIntroProps) {
+export default function StudioIntro({
+  language = 'vi',
+  onTriggerAudio,
+  onComplete,
+}: StudioIntroProps) {
+  const t = I18N[language].intro;
   const prefersReducedMotion = useReducedMotion();
   const [phase, setPhase] = useState<IntroPhase>('black');
   const [skipped, setSkipped] = useState(false);
@@ -140,7 +148,7 @@ export default function StudioIntro({ onTriggerAudio, onComplete }: StudioIntroP
             transition={{ delay: 0.35, duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
             className="mt-4 sm:mt-5 font-mono text-[11px] sm:text-xs font-medium uppercase tracking-[0.35em] pl-[0.35em] text-[#64748b]"
           >
-            PRESENTS
+            {t.presents}
           </motion.p>
         </motion.div>
       )}
@@ -152,7 +160,7 @@ export default function StudioIntro({ onTriggerAudio, onComplete }: StudioIntroP
         transition={{ duration: 0.6 }}
         className="pointer-events-none fixed bottom-7 sm:bottom-10 left-1/2 -translate-x-1/2 font-mono text-[10px] uppercase tracking-[0.28em] pl-[0.28em] text-[#64748b] whitespace-nowrap"
       >
-        CLICK OR TAP TO SKIP
+        {t.skipHint}
       </motion.span>
     </motion.div>
   );
