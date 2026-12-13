@@ -176,39 +176,57 @@ export class CinemaPostProcessor {
     isMobile: boolean
   ) {
     const pixelRatio = renderer.getPixelRatio();
-    this.renderTarget = new THREE.WebGLRenderTarget(
-      Math.max(1, Math.floor(width * pixelRatio)),
-      Math.max(1, Math.floor(height * pixelRatio)),
-      {
-        type: THREE.HalfFloatType,
-        samples: isMobile ? 0 : 2,
-      }
-    );
+    const rtWidth = Math.max(1, Math.floor(width * pixelRatio));
+    const rtHeight = Math.max(1, Math.floor(height * pixelRatio));
+    const isWebGL2 = renderer.capabilities.isWebGL2;
+    const gl = renderer.getContext();
+    const canHalfFloatBuffer = isWebGL2
+      ? Boolean(
+          gl.getExtension('EXT_color_buffer_float') ||
+            gl.getExtension('EXT_color_buffer_half_float')
+        )
+      : Boolean(
+          gl.getExtension('OES_texture_half_float') &&
+            gl.getExtension('EXT_color_buffer_half_float')
+        );
 
-    this.composer = new EffectComposer(renderer, this.renderTarget);
-    this.composer.setPixelRatio(pixelRatio);
-    this.composer.setSize(width, height);
+    const targetType = canHalfFloatBuffer ? THREE.HalfFloatType : THREE.UnsignedByteType;
+    const targetSamples = isWebGL2 && !isMobile ? 2 : 0;
 
-    const renderPass = new RenderPass(scene, camera);
-    this.composer.addPass(renderPass);
+    this.renderTarget = new THREE.WebGLRenderTarget(rtWidth, rtHeight, {
+      type: targetType,
+      samples: targetSamples,
+    });
 
-    // UnrealBloomPass tuned per UE5 spec: threshold 0.85, soft radius 0.6, subtle halation
-    const bloomRes = new THREE.Vector2(
-      Math.max(1, Math.floor(width * (isMobile ? 0.45 : 0.65))),
-      Math.max(1, Math.floor(height * (isMobile ? 0.45 : 0.65)))
-    );
-    this.bloomPass = new UnrealBloomPass(bloomRes, 0.38, 0.6, 0.85);
-    this.composer.addPass(this.bloomPass);
+    try {
+      this.composer = new EffectComposer(renderer, this.renderTarget);
+      this.composer.setPixelRatio(pixelRatio);
+      this.composer.setSize(width, height);
 
-    const outputPass = new OutputPass();
-    this.composer.addPass(outputPass);
+      const renderPass = new RenderPass(scene, camera);
+      this.composer.addPass(renderPass);
 
-    this.cinemaPass = new ShaderPass(CinemaFoundFootageShader);
-    this.cinemaPass.uniforms.tLensDirt.value = lensDirtMap;
-    this.cinemaPass.uniforms.uResolution.value.set(width * pixelRatio, height * pixelRatio);
-    this.cinemaPass.uniforms.uFastMode.value = isMobile ? 1.0 : 0.0;
-    this.cinemaPass.uniforms.uBarrel.value = 0.075;
-    this.composer.addPass(this.cinemaPass);
+      // UnrealBloomPass tuned per UE5 spec: threshold 0.85, soft radius 0.6, subtle halation
+      const bloomRes = new THREE.Vector2(
+        Math.max(1, Math.floor(width * (isMobile ? 0.45 : 0.65))),
+        Math.max(1, Math.floor(height * (isMobile ? 0.45 : 0.65)))
+      );
+      this.bloomPass = new UnrealBloomPass(bloomRes, 0.38, 0.6, 0.85);
+      this.composer.addPass(this.bloomPass);
+
+      const outputPass = new OutputPass();
+      this.composer.addPass(outputPass);
+
+      this.cinemaPass = new ShaderPass(CinemaFoundFootageShader);
+      this.cinemaPass.uniforms.tLensDirt.value = lensDirtMap;
+      this.cinemaPass.uniforms.uResolution.value.set(width * pixelRatio, height * pixelRatio);
+      this.cinemaPass.uniforms.uFastMode.value = isMobile ? 1.0 : 0.0;
+      this.cinemaPass.uniforms.uBarrel.value = 0.075;
+      this.composer.addPass(this.cinemaPass);
+    } catch (err) {
+      this.renderTarget.dispose();
+      throw err;
+    }
   }
 
   public update(time: number, cfg: CinemaPostConfig): void {

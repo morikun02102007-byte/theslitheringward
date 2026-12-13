@@ -136,7 +136,7 @@ export class BackroomsEngine {
   private grabHandsRig: JumpscareGrabHandsRig;
 
   // Lighting, Environment IBL, Volumetric God-Rays, Beam-Lit Dust & Nurse Sparks
-  private envRenderTarget: THREE.WebGLRenderTarget;
+  private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private ambientLight: THREE.AmbientLight;
   private hemiLight: THREE.HemisphereLight;
   private flashlight: THREE.SpotLight;
@@ -273,6 +273,9 @@ export class BackroomsEngine {
   private clock = new THREE.Clock();
   private frameId = 0;
   private disposed = false;
+  private contextLost = false;
+  private contextLostTimer = 0;
+  private wasMutedBeforeLoss = false;
   private hudSyncTimer = 0;
   private totalRuntime = 0;
   private currentFlicker = 1.0;
@@ -285,6 +288,7 @@ export class BackroomsEngine {
   private handleContextMenuBound: (e: MouseEvent) => void;
   private handlePointerLockChangeBound: () => void;
   private handleContextLostBound: (e: Event) => void;
+  private handleContextRestoredBound: () => void;
 
   constructor(
     container: HTMLElement,
@@ -306,39 +310,36 @@ export class BackroomsEngine {
       }
     }
 
-    // 1. Detect Software WebGL
-    this.isSoftwareGl = (() => {
-      try {
-        const probeCanvas = document.createElement('canvas');
-        const gl = probeCanvas.getContext('webgl2');
-        if (!gl) return true;
-        const ext = gl.getExtension('WEBGL_debug_renderer_info');
-        const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-        const gpu = String(gl.getParameter(param));
-        gl.getExtension('WEBGL_lose_context')?.loseContext();
-        return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-      } catch {
-        return true;
-      }
-    })();
-
     if (typeof window !== 'undefined') {
       this.isTouchDevice =
         'ontouchstart' in window ||
         navigator.maxTouchPoints > 0 ||
         Boolean(window.matchMedia?.('(pointer: coarse)').matches);
     }
+
+    // 1. Safe WebGLRenderer Creation with Graceful Fallback
+    this.renderer = this.createSafeRenderer();
+
+    // 2. Detect Software WebGL without leaking an extra probe context
+    this.isSoftwareGl = (() => {
+      try {
+        const gl = this.renderer.getContext();
+        if (!gl) return true;
+        const ext = gl.getExtension('WEBGL_debug_renderer_info');
+        const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+        const gpu = String(gl.getParameter(param));
+        return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+      } catch {
+        return true;
+      }
+    })();
+
     this.graphicsQuality = this.isSoftwareGl
       ? 'performance'
       : this.isTouchDevice
         ? 'balanced'
         : 'ultra';
 
-    // 2. Renderer Setup (ACESFilmic + PCFSoftShadowMap + Adaptive DPR per GraphicsQuality)
-    this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl && !this.isTouchDevice,
-      powerPreference: 'high-performance',
-    });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.04;
@@ -369,7 +370,7 @@ export class BackroomsEngine {
     this.scene.fog = new THREE.FogExp2(fogColor, 0.092);
 
     this.envRenderTarget = this.buildHospitalEnvironment();
-    this.scene.environment = this.envRenderTarget.texture;
+    this.scene.environment = this.envRenderTarget ? this.envRenderTarget.texture : null;
     this.scene.environmentIntensity = 0.78;
 
     // 4. Camera & PointerLockControls
@@ -380,22 +381,26 @@ export class BackroomsEngine {
     this.controls = new PointerLockControls(this.camera, this.renderer.domElement);
     this.controls.pointerSpeed = this.sensitivity;
 
-    // 5. Procedural 1024x1024 Full PBR Textures
+    // 5. Procedural 512x512 Full PBR Textures
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.textures = createProceduralTextures(maxAniso);
 
-    // 6. Theatrical Post-Processing Pipeline (GPU only)
+    // 6. Theatrical Post-Processing Pipeline (GPU only, falls back safely to direct render)
     if (!this.isSoftwareGl) {
-      this.postProcessor = new CinemaPostProcessor(
-        this.renderer,
-        this.scene,
-        this.camera,
-        this.textures.lensDirtMap,
-        width,
-        height,
-        this.graphicsQuality !== 'ultra'
-      );
-      this.postProcessor.setQualityMode(this.graphicsQuality, width, height, effectiveDpr);
+      try {
+        this.postProcessor = new CinemaPostProcessor(
+          this.renderer,
+          this.scene,
+          this.camera,
+          this.textures.lensDirtMap,
+          width,
+          height,
+          this.graphicsQuality !== 'ultra'
+        );
+        this.postProcessor.setQualityMode(this.graphicsQuality, width, height, effectiveDpr);
+      } catch {
+        this.postProcessor = null;
+      }
     }
 
     // 7. Balanced Twilight-Blue Moonlight & High-Precision Flashlight Shadows (2048 Desktop / 1024 Mobile)
@@ -616,7 +621,11 @@ export class BackroomsEngine {
     this.buildNewLevel();
 
     if (!this.isSoftwareGl) {
-      this.renderer.compile(this.scene, this.camera);
+      try {
+        this.renderer.compile(this.scene, this.camera);
+      } catch {
+        // Ignore shader pre-compilation issues on constrained WebGL drivers
+      }
     }
 
     // 10. Events
@@ -628,7 +637,55 @@ export class BackroomsEngine {
     this.handlePointerLockChangeBound = this.onPointerLockChange.bind(this);
     this.handleContextLostBound = (e: Event) => {
       e.preventDefault();
-      this.onContextError('WebGL rendering context was lost. Please reload the page.');
+      this.contextLost = true;
+      cancelAnimationFrame(this.frameId);
+      clearTimeout(this.frameId);
+      clearTimeout(this.contextLostTimer);
+      this.wasMutedBeforeLoss = this.audio.isMuted();
+      this.audio.setMuted(true);
+      this.contextLostTimer = window.setTimeout(() => {
+        if (!this.disposed && this.contextLost) {
+          this.onContextError('WebGL rendering context was lost. Please reload the page.');
+        }
+      }, 6000);
+    };
+    this.handleContextRestoredBound = () => {
+      if (this.disposed) return;
+      clearTimeout(this.contextLostTimer);
+      this.contextLost = false;
+      this.envRenderTarget?.dispose();
+      this.envRenderTarget = this.buildHospitalEnvironment();
+      this.scene.environment = this.envRenderTarget ? this.envRenderTarget.texture : null;
+
+      const curW =
+        this.container.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280);
+      const curH =
+        this.container.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 720);
+      const curPr = this.renderer.getPixelRatio();
+
+      this.postProcessor?.dispose();
+      this.postProcessor = null;
+      if (!this.isSoftwareGl && this.graphicsQuality !== 'performance') {
+        try {
+          this.postProcessor = new CinemaPostProcessor(
+            this.renderer,
+            this.scene,
+            this.camera,
+            this.textures.lensDirtMap,
+            curW,
+            curH,
+            this.graphicsQuality !== 'ultra'
+          );
+          this.postProcessor.setQualityMode(this.graphicsQuality, curW, curH, curPr);
+        } catch {
+          this.postProcessor = null;
+        }
+      }
+
+      this.renderer.shadowMap.needsUpdate = true;
+      this.audio.setMuted(this.wasMutedBeforeLoss);
+      this.clock.getDelta();
+      this.tick();
     };
 
     window.addEventListener('resize', this.handleResizeBound);
@@ -638,9 +695,35 @@ export class BackroomsEngine {
     this.renderer.domElement.addEventListener('contextmenu', this.handleContextMenuBound);
     document.addEventListener('pointerlockchange', this.handlePointerLockChangeBound);
     this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLostBound);
+    this.renderer.domElement.addEventListener(
+      'webglcontextrestored',
+      this.handleContextRestoredBound
+    );
 
     this.emitHud();
     this.tick();
+  }
+
+  private createSafeRenderer(): THREE.WebGLRenderer {
+    try {
+      return new THREE.WebGLRenderer({
+        antialias: false,
+        powerPreference: 'high-performance',
+        failIfMajorPerformanceCaveat: false,
+      });
+    } catch {
+      try {
+        return new THREE.WebGLRenderer({
+          alpha: false,
+          precision: 'mediump',
+          failIfMajorPerformanceCaveat: false,
+        });
+      } catch {
+        throw new Error(
+          'WebGL could not be initialized on this browser or device. Please enable hardware acceleration or try a modern browser.'
+        );
+      }
+    }
   }
 
   /**
@@ -648,53 +731,58 @@ export class BackroomsEngine {
    * so wet floors, chrome wheelchairs, metal lockers, and Eel skin reflect cold ceiling strips
    * and twilight moonlight instead of bright studio lights.
    */
-  private buildHospitalEnvironment(): THREE.WebGLRenderTarget {
-    const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
-    const envScene = new THREE.Scene();
-    envScene.background = new THREE.Color(0x060a10);
-
+  private buildHospitalEnvironment(): THREE.WebGLRenderTarget | null {
     const geos: THREE.BufferGeometry[] = [];
     const mats: THREE.Material[] = [];
+    let pmremGenerator: THREE.PMREMGenerator | null = null;
 
-    const roomGeo = new THREE.BoxGeometry(14, 7, 24);
-    geos.push(roomGeo);
-    const roomMat = new THREE.MeshBasicMaterial({ color: 0x0a1118, side: THREE.BackSide });
-    mats.push(roomMat);
-    envScene.add(new THREE.Mesh(roomGeo, roomMat));
+    try {
+      pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+      const envScene = new THREE.Scene();
+      envScene.background = new THREE.Color(0x060a10);
 
-    // Cold cyan ceiling fluorescent strip reflections
-    const stripGeo = new THREE.PlaneGeometry(1.8, 4.2);
-    geos.push(stripGeo);
-    const stripMat = new THREE.MeshBasicMaterial({ color: 0x9edbff, side: THREE.DoubleSide });
-    mats.push(stripMat);
-    for (const z of [-6, 0, 6]) {
-      const s = new THREE.Mesh(stripGeo, stripMat);
-      s.position.set(0, 3.4, z);
-      s.rotation.x = Math.PI / 2;
-      envScene.add(s);
+      const roomGeo = new THREE.BoxGeometry(14, 7, 24);
+      geos.push(roomGeo);
+      const roomMat = new THREE.MeshBasicMaterial({ color: 0x0a1118, side: THREE.BackSide });
+      mats.push(roomMat);
+      envScene.add(new THREE.Mesh(roomGeo, roomMat));
+
+      // Cold cyan ceiling fluorescent strip reflections
+      const stripGeo = new THREE.PlaneGeometry(1.8, 4.2);
+      geos.push(stripGeo);
+      const stripMat = new THREE.MeshBasicMaterial({ color: 0x9edbff, side: THREE.DoubleSide });
+      mats.push(stripMat);
+      for (const z of [-6, 0, 6]) {
+        const s = new THREE.Mesh(stripGeo, stripMat);
+        s.position.set(0, 3.4, z);
+        s.rotation.x = Math.PI / 2;
+        envScene.add(s);
+      }
+
+      // Dim twilight-blue moonlight wall window bounce + faint crimson exit tint
+      const winGeo = new THREE.PlaneGeometry(2.8, 1.4);
+      geos.push(winGeo);
+      const winMat = new THREE.MeshBasicMaterial({ color: 0x264b7a, side: THREE.DoubleSide });
+      mats.push(winMat);
+      const winMesh = new THREE.Mesh(winGeo, winMat);
+      winMesh.position.set(-6.8, 1.8, -3);
+      winMesh.rotation.y = Math.PI / 2;
+      envScene.add(winMesh);
+
+      const exitGlowMat = new THREE.MeshBasicMaterial({ color: 0x451214, side: THREE.DoubleSide });
+      mats.push(exitGlowMat);
+      const exitGlow = new THREE.Mesh(winGeo, exitGlowMat);
+      exitGlow.position.set(0, 1.4, -11.8);
+      envScene.add(exitGlow);
+
+      return pmremGenerator.fromScene(envScene, 0.04);
+    } catch {
+      return null;
+    } finally {
+      geos.forEach((g) => g.dispose());
+      mats.forEach((m) => m.dispose());
+      pmremGenerator?.dispose();
     }
-
-    // Dim twilight-blue moonlight wall window bounce + faint crimson exit tint
-    const winGeo = new THREE.PlaneGeometry(2.8, 1.4);
-    geos.push(winGeo);
-    const winMat = new THREE.MeshBasicMaterial({ color: 0x264b7a, side: THREE.DoubleSide });
-    mats.push(winMat);
-    const winMesh = new THREE.Mesh(winGeo, winMat);
-    winMesh.position.set(-6.8, 1.8, -3);
-    winMesh.rotation.y = Math.PI / 2;
-    envScene.add(winMesh);
-
-    const exitGlowMat = new THREE.MeshBasicMaterial({ color: 0x451214, side: THREE.DoubleSide });
-    mats.push(exitGlowMat);
-    const exitGlow = new THREE.Mesh(winGeo, exitGlowMat);
-    exitGlow.position.set(0, 1.4, -11.8);
-    envScene.add(exitGlow);
-
-    const rt = pmremGenerator.fromScene(envScene, 0.04);
-    geos.forEach((g) => g.dispose());
-    mats.forEach((m) => m.dispose());
-    pmremGenerator.dispose();
-    return rt;
   }
 
   private clearMazeGroup(): void {
@@ -2984,7 +3072,7 @@ export class BackroomsEngine {
   }
 
   private tick = (): void => {
-    if (this.disposed) return;
+    if (this.disposed || this.contextLost) return;
 
     const delta = Math.min(this.clock.getDelta(), 0.08);
     this.totalRuntime += delta;
@@ -3186,17 +3274,23 @@ export class BackroomsEngine {
     }
 
     if (this.postProcessor && !this.isSoftwareGl && this.graphicsQuality !== 'performance') {
-      const sanityStress = Math.max(0, 1 - this.sanity / 100);
-      const phantomHit = this.phantomFlickerTimer > 0 ? 1 : 0;
-      this.postProcessor.update(this.totalRuntime, {
-        grain: 0.042 + sanityStress * 0.075 + postDistortion * 0.055 + phantomHit * 0.08,
-        chromatic: 0.0024 + postDistortion * 0.0095 + phantomHit * 0.009,
-        vignette: 0.62 + postPanic * 0.34,
-        edgeBlur: Math.min(1, postPanic * 0.85 + phantomHit * 0.45),
-        lensGlare: this.flashlightOn ? 0.56 : 0.42,
-        dangerPulse,
-      });
-      this.postProcessor.render();
+      try {
+        const sanityStress = Math.max(0, 1 - this.sanity / 100);
+        const phantomHit = this.phantomFlickerTimer > 0 ? 1 : 0;
+        this.postProcessor.update(this.totalRuntime, {
+          grain: 0.042 + sanityStress * 0.075 + postDistortion * 0.055 + phantomHit * 0.08,
+          chromatic: 0.0024 + postDistortion * 0.0095 + phantomHit * 0.009,
+          vignette: 0.62 + postPanic * 0.34,
+          edgeBlur: Math.min(1, postPanic * 0.85 + phantomHit * 0.45),
+          lensGlare: this.flashlightOn ? 0.56 : 0.42,
+          dangerPulse,
+        });
+        this.postProcessor.render();
+      } catch {
+        this.postProcessor.dispose();
+        this.postProcessor = null;
+        this.renderer.render(this.scene, this.camera);
+      }
     } else {
       this.renderer.render(this.scene, this.camera);
     }
@@ -3217,7 +3311,7 @@ export class BackroomsEngine {
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
     const poll = () => {
-      if (this.disposed) {
+      if (this.disposed || this.contextLost) {
         if (sync) gl.deleteSync(sync);
         return;
       }
@@ -3232,10 +3326,11 @@ export class BackroomsEngine {
     this.frameId = window.setTimeout(poll, 5);
   }
 
-  public dispose(): void {
+  public dispose(forceContextLoss = false): void {
     this.disposed = true;
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
+    clearTimeout(this.contextLostTimer);
 
     window.removeEventListener('resize', this.handleResizeBound);
     window.removeEventListener('keydown', this.handleKeyDownBound);
@@ -3244,10 +3339,14 @@ export class BackroomsEngine {
     this.renderer.domElement.removeEventListener('contextmenu', this.handleContextMenuBound);
     document.removeEventListener('pointerlockchange', this.handlePointerLockChangeBound);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLostBound);
+    this.renderer.domElement.removeEventListener(
+      'webglcontextrestored',
+      this.handleContextRestoredBound
+    );
 
     this.controls.dispose();
     this.postProcessor?.dispose();
-    this.envRenderTarget.dispose();
+    this.envRenderTarget?.dispose();
     this.volumetricBeam.geometry.dispose();
     this.volumetricMat.dispose();
     this.dustGeo.dispose();
@@ -3263,6 +3362,9 @@ export class BackroomsEngine {
     this.textures.dispose();
     this.audio.dispose();
     this.renderer.dispose();
+    if (forceContextLoss) {
+      this.renderer.forceContextLoss();
+    }
 
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);

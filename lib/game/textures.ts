@@ -181,7 +181,7 @@ function addMicroGrain(
 }
 
 /**
- * 1024x1024 Full PBR Hospital Wall:
+ * 512x512 Full PBR Hospital Wall:
  * Top half: Peeling pale mint-green hospital paint + exposed cracked plaster.
  * Bottom half: Grimy dark-green/slate ceramic tiles + water drip stains + AO seams.
  */
@@ -191,7 +191,7 @@ function drawHospitalWall(maxAnisotropy: number): {
   roughness: THREE.CanvasTexture;
   ao: THREE.CanvasTexture;
 } {
-  const size = 1024;
+  const size = 512;
   const cCanvas = document.createElement('canvas');
   cCanvas.width = size;
   cCanvas.height = size;
@@ -232,9 +232,9 @@ function drawHospitalWall(maxAnisotropy: number): {
   // Peeling paint flakes exposing rough dark plaster underneath
   for (let i = 0; i < 34; i++) {
     const px = rand() * size;
-    const py = rand() * (splitY - 40);
-    const pw = 28 + rand() * 104;
-    const ph = 16 + rand() * 64;
+    const py = rand() * (splitY - 20);
+    const pw = 14 + rand() * 52;
+    const ph = 8 + rand() * 32;
     const rot = rand() * 0.7;
 
     const drawPeel = (ox: number) => {
@@ -245,7 +245,7 @@ function drawHospitalWall(maxAnisotropy: number): {
 
       // Curled paint rim highlight
       ctx.strokeStyle = 'rgba(232, 238, 228, 0.85)';
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 1.5;
       ctx.stroke();
 
       // Recessed exposed plaster on heightmap + raised curled rim
@@ -254,7 +254,7 @@ function drawHospitalWall(maxAnisotropy: number): {
       hCtx.ellipse(px + ox, py, pw * 0.5, ph * 0.45, rot, 0, Math.PI * 2);
       hCtx.fill();
       hCtx.strokeStyle = 'rgba(225, 225, 225, 0.9)';
-      hCtx.lineWidth = 3;
+      hCtx.lineWidth = 1.5;
       hCtx.stroke();
 
       // Rough matte plaster (~0.92)
@@ -265,7 +265,7 @@ function drawHospitalWall(maxAnisotropy: number): {
 
       // AO shadow under peeling lip
       aCtx.strokeStyle = 'rgba(85, 85, 85, 0.75)';
-      aCtx.lineWidth = 6;
+      aCtx.lineWidth = 3;
       aCtx.beginPath();
       aCtx.ellipse(px + ox, py, pw * 0.5, ph * 0.45, rot, 0, Math.PI * 2);
       aCtx.stroke();
@@ -280,11 +280,11 @@ function drawHospitalWall(maxAnisotropy: number): {
     let cx = rand() * size;
     let cy = rand() * splitY;
     ctx.strokeStyle = 'rgba(65, 72, 66, 0.48)';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.0;
     hCtx.strokeStyle = '#3c3c3c';
-    hCtx.lineWidth = 2.2;
+    hCtx.lineWidth = 1.2;
     aCtx.strokeStyle = 'rgba(110, 110, 110, 0.65)';
-    aCtx.lineWidth = 3;
+    aCtx.lineWidth = 1.5;
 
     ctx.beginPath();
     hCtx.beginPath();
@@ -293,8 +293,8 @@ function drawHospitalWall(maxAnisotropy: number): {
     hCtx.moveTo(cx, cy);
     aCtx.moveTo(cx, cy);
     for (let s = 0; s < 6; s++) {
-      cx += (rand() - 0.5) * 65;
-      cy += (rand() - 0.5) * 48;
+      cx += (rand() - 0.5) * 32.5;
+      cy += (rand() - 0.5) * 24;
       ctx.lineTo(cx, cy);
       hCtx.lineTo(cx, cy);
       aCtx.lineTo(cx, cy);
@@ -306,76 +306,76 @@ function drawHospitalWall(maxAnisotropy: number): {
 
   // 2. Dado / Chair Rail Bumper Strip
   ctx.fillStyle = '#2d3933';
-  ctx.fillRect(0, splitY - 18, size, 30);
+  ctx.fillRect(0, splitY - 9, size, 15);
   ctx.fillStyle = '#5e7066';
-  ctx.fillRect(0, splitY - 18, size, 6);
+  ctx.fillRect(0, splitY - 9, size, 3);
 
   hCtx.fillStyle = '#efefef';
-  hCtx.fillRect(0, splitY - 18, size, 30);
+  hCtx.fillRect(0, splitY - 9, size, 15);
   rCtx.fillStyle = 'rgb(120, 120, 120)';
-  rCtx.fillRect(0, splitY - 18, size, 30);
+  rCtx.fillRect(0, splitY - 9, size, 15);
 
   aCtx.fillStyle = '#707070';
-  aCtx.fillRect(0, splitY + 12, size, 16);
+  aCtx.fillRect(0, splitY + 6, size, 8);
 
   // 3. Bottom Half: Glossy dirty dark-green / slate ceramic tiles
   ctx.fillStyle = '#3f4f47';
-  ctx.fillRect(0, splitY + 12, size, size - splitY - 12);
+  ctx.fillRect(0, splitY + 6, size, size - splitY - 6);
   hCtx.fillStyle = '#b4b4b4';
-  hCtx.fillRect(0, splitY + 12, size, size - splitY - 12);
+  hCtx.fillRect(0, splitY + 6, size, size - splitY - 6);
   // Ceramic tiles have glossy glaze (~0.24 = ~61)
   rCtx.fillStyle = 'rgb(62, 62, 62)';
-  rCtx.fillRect(0, splitY + 12, size, size - splitY - 12);
+  rCtx.fillRect(0, splitY + 6, size, size - splitY - 6);
   aCtx.fillStyle = '#ececec';
-  aCtx.fillRect(0, splitY + 12, size, size - splitY - 12);
+  aCtx.fillRect(0, splitY + 6, size, size - splitY - 6);
 
   const tileCols = 8;
   const tileRows = 6;
   const tileW = size / tileCols;
-  const tileH = (size - splitY - 12) / tileRows;
+  const tileH = (size - splitY - 6) / tileRows;
 
   for (let r = 0; r < tileRows; r++) {
     for (let c = 0; c < tileCols; c++) {
       const tx = c * tileW;
-      const ty = splitY + 12 + r * tileH;
+      const ty = splitY + 6 + r * tileH;
       const shade = Math.floor((rand() - 0.5) * 20);
       ctx.fillStyle = `rgb(${62 + shade}, ${80 + shade}, ${72 + shade})`;
-      ctx.fillRect(tx + 4, ty + 4, tileW - 8, tileH - 8);
+      ctx.fillRect(tx + 2, ty + 2, tileW - 4, tileH - 4);
 
       // Subtle glossy highlight bevel on top tile edge
       ctx.fillStyle = 'rgba(186, 212, 200, 0.14)';
-      ctx.fillRect(tx + 5, ty + 5, tileW - 10, 6);
+      ctx.fillRect(tx + 2.5, ty + 2.5, tileW - 5, 3);
 
       // Grout mortar seams
       ctx.strokeStyle = '#222a25';
-      ctx.lineWidth = 6;
+      ctx.lineWidth = 3;
       ctx.strokeRect(tx, ty, tileW, tileH);
 
       hCtx.strokeStyle = '#3a3a3a';
-      hCtx.lineWidth = 6;
+      hCtx.lineWidth = 3;
       hCtx.strokeRect(tx, ty, tileW, tileH);
 
       rCtx.strokeStyle = 'rgb(228, 228, 228)';
-      rCtx.lineWidth = 7;
+      rCtx.lineWidth = 3.5;
       rCtx.strokeRect(tx, ty, tileW, tileH);
 
       aCtx.strokeStyle = '#5c5c5c';
-      aCtx.lineWidth = 8;
+      aCtx.lineWidth = 4;
       aCtx.strokeRect(tx, ty, tileW, tileH);
 
       if (rand() < 0.15) {
         ctx.strokeStyle = 'rgba(20, 26, 22, 0.72)';
-        ctx.lineWidth = 2.4;
+        ctx.lineWidth = 1.2;
         hCtx.strokeStyle = '#242424';
-        hCtx.lineWidth = 3;
+        hCtx.lineWidth = 1.5;
         ctx.beginPath();
         hCtx.beginPath();
-        ctx.moveTo(tx + 8, ty + 8);
-        hCtx.moveTo(tx + 8, ty + 8);
+        ctx.moveTo(tx + 4, ty + 4);
+        hCtx.moveTo(tx + 4, ty + 4);
         ctx.lineTo(tx + tileW * 0.55, ty + tileH * 0.62);
         hCtx.lineTo(tx + tileW * 0.55, ty + tileH * 0.62);
-        ctx.lineTo(tx + tileW - 10, ty + tileH * 0.82);
-        hCtx.lineTo(tx + tileW - 10, ty + tileH * 0.82);
+        ctx.lineTo(tx + tileW - 5, ty + tileH * 0.82);
+        hCtx.lineTo(tx + tileW - 5, ty + tileH * 0.82);
         ctx.stroke();
         hCtx.stroke();
       }
@@ -386,8 +386,8 @@ function drawHospitalWall(maxAnisotropy: number): {
   for (let i = 0; i < 28; i++) {
     const sx = rand() * size;
     const sy = rand() * size * 0.7;
-    const len = 80 + rand() * 260;
-    const w = 5 + rand() * 14;
+    const len = 40 + rand() * 130;
+    const w = 2.5 + rand() * 7;
     const grad = ctx.createLinearGradient(sx, sy, sx, sy + len);
     grad.addColorStop(0, 'rgba(32, 42, 34, 0.36)');
     grad.addColorStop(1, 'rgba(32, 42, 34, 0)');
@@ -429,7 +429,7 @@ function drawHospitalWall(maxAnisotropy: number): {
 }
 
 /**
- * 1024x1024 Full PBR Wet Hospital Linoleum Floors:
+ * 512x512 Full PBR Wet Hospital Linoleum Floors:
  * Varying roughness: ~0.12 (31) in damp reflective puddles, ~0.65 (166) in dusty areas.
  */
 function drawLinoleumFloor(maxAnisotropy: number): {
@@ -438,7 +438,7 @@ function drawLinoleumFloor(maxAnisotropy: number): {
   roughness: THREE.CanvasTexture;
   ao: THREE.CanvasTexture;
 } {
-  const size = 1024;
+  const size = 512;
   const cCanvas = document.createElement('canvas');
   cCanvas.width = size;
   cCanvas.height = size;
@@ -483,41 +483,41 @@ function drawLinoleumFloor(maxAnisotropy: number): {
       const base = 122 + checker + jitter;
 
       ctx.fillStyle = `rgb(${base - 4}, ${base + 4}, ${base - 1})`;
-      ctx.fillRect(tx + 3, ty + 3, tSize - 6, tSize - 6);
+      ctx.fillRect(tx + 1.5, ty + 1.5, tSize - 3, tSize - 3);
 
       // Subtle per-tile roughness variation (worn waxed areas ~0.44 -> 112, dusty ~0.65 -> 166)
       const tileRough = rand() > 0.45 ? 114 + Math.floor(rand() * 24) : 148 + Math.floor(rand() * 22);
       rCtx.fillStyle = `rgb(${tileRough}, ${tileRough}, ${tileRough})`;
-      rCtx.fillRect(tx + 3, ty + 3, tSize - 6, tSize - 6);
+      rCtx.fillRect(tx + 1.5, ty + 1.5, tSize - 3, tSize - 3);
 
       // Linoleum marble flecks
       for (let f = 0; f < 64; f++) {
         ctx.fillStyle =
           rand() > 0.5 ? 'rgba(212, 222, 214, 0.14)' : 'rgba(56, 62, 58, 0.16)';
         ctx.fillRect(
-          tx + 8 + rand() * (tSize - 20),
-          ty + 8 + rand() * (tSize - 20),
-          3 + rand() * 12,
-          2 + rand() * 6
+          tx + 4 + rand() * (tSize - 10),
+          ty + 4 + rand() * (tSize - 10),
+          1.5 + rand() * 6,
+          1 + rand() * 3
         );
       }
 
       // Tile seams
       ctx.strokeStyle = '#323834';
-      ctx.lineWidth = 5;
+      ctx.lineWidth = 2.5;
       ctx.strokeRect(tx, ty, tSize, tSize);
 
       hCtx.strokeStyle = '#363636';
-      hCtx.lineWidth = 6;
+      hCtx.lineWidth = 3;
       hCtx.strokeRect(tx, ty, tSize, tSize);
 
       // Dusty seams (~0.68 -> 174)
       rCtx.strokeStyle = 'rgb(174, 174, 174)';
-      rCtx.lineWidth = 7;
+      rCtx.lineWidth = 3.5;
       rCtx.strokeRect(tx, ty, tSize, tSize);
 
       aCtx.strokeStyle = '#525252';
-      aCtx.lineWidth = 8;
+      aCtx.lineWidth = 4;
       aCtx.strokeRect(tx, ty, tSize, tSize);
     }
   }
@@ -527,11 +527,11 @@ function drawLinoleumFloor(maxAnisotropy: number): {
     let cx = rand() * size;
     let cy = rand() * size;
     ctx.strokeStyle = 'rgba(28, 32, 30, 0.72)';
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 1.4;
     hCtx.strokeStyle = '#1c1c1c';
-    hCtx.lineWidth = 3.2;
+    hCtx.lineWidth = 1.6;
     aCtx.strokeStyle = '#484848';
-    aCtx.lineWidth = 4;
+    aCtx.lineWidth = 2;
 
     ctx.beginPath();
     hCtx.beginPath();
@@ -542,8 +542,8 @@ function drawLinoleumFloor(maxAnisotropy: number): {
 
     const segs = 4 + Math.floor(rand() * 6);
     for (let s = 0; s < segs; s++) {
-      cx += (rand() - 0.5) * 86;
-      cy += (rand() - 0.5) * 86;
+      cx += (rand() - 0.5) * 43;
+      cy += (rand() - 0.5) * 43;
       ctx.lineTo(cx, cy);
       hCtx.lineTo(cx, cy);
       aCtx.lineTo(cx, cy);
@@ -557,10 +557,10 @@ function drawLinoleumFloor(maxAnisotropy: number): {
   for (let i = 0; i < 14; i++) {
     const sx = rand() * size;
     const sy = rand() * size;
-    const rad = 45 + rand() * 95;
+    const rad = 22.5 + rand() * 47.5;
     for (const ox of [-size, 0, size]) {
       for (const oy of [-size, 0, size]) {
-        const g = ctx.createRadialGradient(sx + ox, sy + oy, 4, sx + ox, sy + oy, rad);
+        const g = ctx.createRadialGradient(sx + ox, sy + oy, 2, sx + ox, sy + oy, rad);
         g.addColorStop(0, 'rgba(132, 134, 126, 0.24)');
         g.addColorStop(1, 'rgba(132, 134, 126, 0)');
         ctx.fillStyle = g;
@@ -568,7 +568,7 @@ function drawLinoleumFloor(maxAnisotropy: number): {
         ctx.arc(sx + ox, sy + oy, rad, 0, Math.PI * 2);
         ctx.fill();
 
-        const rg = rCtx.createRadialGradient(sx + ox, sy + oy, 4, sx + ox, sy + oy, rad);
+        const rg = rCtx.createRadialGradient(sx + ox, sy + oy, 2, sx + ox, sy + oy, rad);
         rg.addColorStop(0, 'rgba(166, 166, 166, 0.85)');
         rg.addColorStop(1, 'rgba(166, 166, 166, 0)');
         rCtx.fillStyle = rg;
@@ -583,10 +583,10 @@ function drawLinoleumFloor(maxAnisotropy: number): {
   for (let i = 0; i < 18; i++) {
     const sx = rand() * size;
     const sy = rand() * size;
-    const rad = 44 + rand() * 112;
+    const rad = 22 + rand() * 56;
     for (const ox of [-size, 0, size]) {
       for (const oy of [-size, 0, size]) {
-        const grad = ctx.createRadialGradient(sx + ox, sy + oy, 6, sx + ox, sy + oy, rad);
+        const grad = ctx.createRadialGradient(sx + ox, sy + oy, 3, sx + ox, sy + oy, rad);
         grad.addColorStop(0, 'rgba(32, 40, 36, 0.42)');
         grad.addColorStop(0.75, 'rgba(32, 40, 36, 0.16)');
         grad.addColorStop(1, 'rgba(32, 40, 36, 0)');
@@ -596,7 +596,7 @@ function drawLinoleumFloor(maxAnisotropy: number): {
         ctx.fill();
 
         // Pixel 31/255 = 0.12 roughness inside damp puddles!
-        const rGrad = rCtx.createRadialGradient(sx + ox, sy + oy, 6, sx + ox, sy + oy, rad);
+        const rGrad = rCtx.createRadialGradient(sx + ox, sy + oy, 3, sx + ox, sy + oy, rad);
         rGrad.addColorStop(0, 'rgba(31, 31, 31, 0.94)');
         rGrad.addColorStop(0.65, 'rgba(42, 42, 42, 0.72)');
         rGrad.addColorStop(1, 'rgba(31, 31, 31, 0)');
@@ -628,7 +628,7 @@ function drawLinoleumFloor(maxAnisotropy: number): {
 }
 
 /**
- * 1024x1024 Full PBR Concrete Ceiling with formwork seams, aggregate normal & water stains.
+ * 512x512 Full PBR Concrete Ceiling with formwork seams, aggregate normal & water stains.
  */
 function drawConcreteCeiling(maxAnisotropy: number): {
   map: THREE.CanvasTexture;
@@ -636,7 +636,7 @@ function drawConcreteCeiling(maxAnisotropy: number): {
   roughness: THREE.CanvasTexture;
   ao: THREE.CanvasTexture;
 } {
-  const size = 1024;
+  const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -673,17 +673,17 @@ function drawConcreteCeiling(maxAnisotropy: number): {
 
   // Slab formwork joints
   ctx.strokeStyle = 'rgba(32, 36, 34, 0.62)';
-  ctx.lineWidth = 7;
+  ctx.lineWidth = 3.5;
   ctx.strokeRect(0, 0, size / 2, size);
   ctx.strokeRect(size / 2, 0, size / 2, size);
 
   hCtx.strokeStyle = '#383838';
-  hCtx.lineWidth = 8;
+  hCtx.lineWidth = 4;
   hCtx.strokeRect(0, 0, size / 2, size);
   hCtx.strokeRect(size / 2, 0, size / 2, size);
 
   aCtx.strokeStyle = '#555555';
-  aCtx.lineWidth = 10;
+  aCtx.lineWidth = 5;
   aCtx.strokeRect(0, 0, size / 2, size);
   aCtx.strokeRect(size / 2, 0, size / 2, size);
 
@@ -691,8 +691,8 @@ function drawConcreteCeiling(maxAnisotropy: number): {
   for (let i = 0; i < 12; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const rad = 52 + rand() * 130;
-    const g = ctx.createRadialGradient(x, y, 8, x, y, rad);
+    const rad = 26 + rand() * 65;
+    const g = ctx.createRadialGradient(x, y, 4, x, y, rad);
     g.addColorStop(0, 'rgba(28, 32, 28, 0.48)');
     g.addColorStop(1, 'rgba(28, 32, 28, 0)');
     ctx.fillStyle = g;
@@ -700,7 +700,7 @@ function drawConcreteCeiling(maxAnisotropy: number): {
     ctx.arc(x, y, rad, 0, Math.PI * 2);
     ctx.fill();
 
-    const rg = rCtx.createRadialGradient(x, y, 8, x, y, rad);
+    const rg = rCtx.createRadialGradient(x, y, 4, x, y, rad);
     rg.addColorStop(0, 'rgba(128, 128, 128, 0.65)');
     rg.addColorStop(1, 'rgba(128, 128, 128, 0)');
     rCtx.fillStyle = rg;
@@ -775,7 +775,7 @@ function drawBaseboard(maxAnisotropy: number): THREE.CanvasTexture {
 }
 
 /**
- * 1024x1024 Rusted Steel PBR maps (with Metalness map so bare metal gleams at 0.85 while rust pits are matte).
+ * 512x512 Rusted Steel PBR maps (with Metalness map so bare metal gleams at 0.85 while rust pits are matte).
  */
 function drawRustMetal(maxAnisotropy: number): {
   map: THREE.CanvasTexture;
@@ -784,7 +784,7 @@ function drawRustMetal(maxAnisotropy: number): {
   metalness: THREE.CanvasTexture;
   ao: THREE.CanvasTexture;
 } {
-  const size = 1024;
+  const size = 512;
   const cCanvas = document.createElement('canvas');
   cCanvas.width = size;
   cCanvas.height = size;
@@ -829,7 +829,7 @@ function drawRustMetal(maxAnisotropy: number): {
   for (let i = 0; i < 180; i++) {
     const y = rand() * size;
     ctx.strokeStyle = rand() > 0.5 ? 'rgba(135,145,142,0.16)' : 'rgba(48,54,52,0.16)';
-    ctx.lineWidth = 1 + rand() * 2;
+    ctx.lineWidth = 0.6 + rand() * 1.0;
     ctx.beginPath();
     ctx.moveTo(0, y);
     ctx.lineTo(size, y);
@@ -840,9 +840,9 @@ function drawRustMetal(maxAnisotropy: number): {
   for (let i = 0; i < 110; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const r = 18 + rand() * 76;
+    const r = 9 + rand() * 38;
 
-    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+    const g = ctx.createRadialGradient(x, y, 1, x, y, r);
     g.addColorStop(0, 'rgba(116, 56, 28, 0.72)');
     g.addColorStop(0.65, 'rgba(84, 42, 24, 0.4)');
     g.addColorStop(1, 'rgba(84, 42, 24, 0)');
@@ -852,7 +852,7 @@ function drawRustMetal(maxAnisotropy: number): {
     ctx.fill();
 
     // Pitted corrosion height depression
-    const hg = hCtx.createRadialGradient(x, y, 2, x, y, r);
+    const hg = hCtx.createRadialGradient(x, y, 1, x, y, r);
     hg.addColorStop(0, 'rgba(54, 54, 54, 0.75)');
     hg.addColorStop(1, 'rgba(54, 54, 54, 0)');
     hCtx.fillStyle = hg;
@@ -861,7 +861,7 @@ function drawRustMetal(maxAnisotropy: number): {
     hCtx.fill();
 
     // Rust is rough & non-metallic
-    const rg = rCtx.createRadialGradient(x, y, 2, x, y, r);
+    const rg = rCtx.createRadialGradient(x, y, 1, x, y, r);
     rg.addColorStop(0, 'rgba(232, 232, 232, 0.85)');
     rg.addColorStop(1, 'rgba(232, 232, 232, 0)');
     rCtx.fillStyle = rg;
@@ -869,7 +869,7 @@ function drawRustMetal(maxAnisotropy: number): {
     rCtx.arc(x, y, r, 0, Math.PI * 2);
     rCtx.fill();
 
-    const mg = mCtx.createRadialGradient(x, y, 2, x, y, r);
+    const mg = mCtx.createRadialGradient(x, y, 1, x, y, r);
     mg.addColorStop(0, 'rgba(36, 36, 36, 0.88)');
     mg.addColorStop(1, 'rgba(36, 36, 36, 0)');
     mCtx.fillStyle = mg;
@@ -877,7 +877,7 @@ function drawRustMetal(maxAnisotropy: number): {
     mCtx.arc(x, y, r, 0, Math.PI * 2);
     mCtx.fill();
 
-    const ag = aCtx.createRadialGradient(x, y, 2, x, y, r);
+    const ag = aCtx.createRadialGradient(x, y, 1, x, y, r);
     ag.addColorStop(0, 'rgba(92, 92, 92, 0.45)');
     ag.addColorStop(1, 'rgba(92, 92, 92, 0)');
     aCtx.fillStyle = ag;
@@ -1075,7 +1075,7 @@ function drawWardSign(maxAnisotropy: number, label: string, sublabel: string): T
 }
 
 /**
- * 1024x1024 Full PBR Enamel Metal Locker with stamped louvers, bare steel scratches & rust.
+ * 512x512 Full PBR Enamel Metal Locker with stamped louvers, bare steel scratches & rust.
  */
 function drawLockerMetal(maxAnisotropy: number): {
   map: THREE.CanvasTexture;
@@ -1084,7 +1084,7 @@ function drawLockerMetal(maxAnisotropy: number): {
   metalness: THREE.CanvasTexture;
   ao: THREE.CanvasTexture;
 } {
-  const size = 1024;
+  const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -1127,19 +1127,19 @@ function drawLockerMetal(maxAnisotropy: number): {
   for (let i = 0; i < 88; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const ex = x + (rand() - 0.5) * 160;
-    const ey = y + (rand() - 0.5) * 160;
+    const ex = x + (rand() - 0.5) * 80;
+    const ey = y + (rand() - 0.5) * 80;
     const bare = rand() > 0.4;
 
     ctx.strokeStyle = bare ? 'rgba(150, 168, 162, 0.38)' : 'rgba(28, 34, 32, 0.42)';
-    ctx.lineWidth = 2 + rand() * 3;
+    ctx.lineWidth = 1 + rand() * 1.5;
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.lineTo(ex, ey);
     ctx.stroke();
 
     hCtx.strokeStyle = '#686868';
-    hCtx.lineWidth = 2.5;
+    hCtx.lineWidth = 1.25;
     hCtx.beginPath();
     hCtx.moveTo(x, y);
     hCtx.lineTo(ex, ey);
@@ -1147,14 +1147,14 @@ function drawLockerMetal(maxAnisotropy: number): {
 
     if (bare) {
       mCtx.strokeStyle = 'rgb(255, 255, 255)';
-      mCtx.lineWidth = 3;
+      mCtx.lineWidth = 1.5;
       mCtx.beginPath();
       mCtx.moveTo(x, y);
       mCtx.lineTo(ex, ey);
       mCtx.stroke();
 
       rCtx.strokeStyle = 'rgb(65, 65, 65)';
-      rCtx.lineWidth = 3;
+      rCtx.lineWidth = 1.5;
       rCtx.beginPath();
       rCtx.moveTo(x, y);
       rCtx.lineTo(ex, ey);
@@ -1182,20 +1182,22 @@ function drawLockerMetal(maxAnisotropy: number): {
   rCtx.fillRect(0, size * 0.78, size, size * 0.22);
 
   // Stamped top louver vents
+  const vx = 96;
+  const vw = size - 192;
   for (let row = 0; row < 5; row++) {
-    const vy = 104 + row * 40;
+    const vy = 52 + row * 20;
     ctx.fillStyle = '#181e1b';
-    ctx.fillRect(192, vy, size - 384, 16);
+    ctx.fillRect(vx, vy, vw, 8);
     ctx.fillStyle = 'rgba(180, 200, 192, 0.18)';
-    ctx.fillRect(192, vy + 16, size - 384, 8);
+    ctx.fillRect(vx, vy + 8, vw, 4);
 
     hCtx.fillStyle = '#242424';
-    hCtx.fillRect(192, vy, size - 384, 16);
+    hCtx.fillRect(vx, vy, vw, 8);
     hCtx.fillStyle = '#e0e0e0';
-    hCtx.fillRect(192, vy + 16, size - 384, 8);
+    hCtx.fillRect(vx, vy + 8, vw, 4);
 
     aCtx.fillStyle = '#383838';
-    aCtx.fillRect(192, vy, size - 384, 20);
+    aCtx.fillRect(vx, vy, vw, 10);
   }
 
   addMicroGrain(hCtx, size, rand, 12);
@@ -1298,7 +1300,7 @@ function drawDustSprite(): THREE.CanvasTexture {
 }
 
 /**
- * 1024x1024 Slimy mottled black-grey Leviathan Eel skin + Sobel normal + wet roughness + AO.
+ * 512x512 Slimy mottled black-grey Leviathan Eel skin + Sobel normal + wet roughness + AO.
  */
 function drawEelSkin(maxAnisotropy: number): {
   map: THREE.CanvasTexture;
@@ -1306,7 +1308,7 @@ function drawEelSkin(maxAnisotropy: number): {
   roughness: THREE.CanvasTexture;
   ao: THREE.CanvasTexture;
 } {
-  const size = 1024;
+  const size = 512;
   const cCanvas = document.createElement('canvas');
   cCanvas.width = size;
   cCanvas.height = size;
@@ -1348,8 +1350,8 @@ function drawEelSkin(maxAnisotropy: number): {
   for (let i = 0; i < 140; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const r = 18 + rand() * 68;
-    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+    const r = 9 + rand() * 34;
+    const g = ctx.createRadialGradient(x, y, 1, x, y, r);
     const shade = rand() > 0.5 ? '15, 19, 21' : '46, 54, 58';
     g.addColorStop(0, `rgba(${shade}, 0.58)`);
     g.addColorStop(1, 'rgba(0,0,0,0)');
@@ -1358,7 +1360,7 @@ function drawEelSkin(maxAnisotropy: number): {
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
 
-    const hg = hCtx.createRadialGradient(x, y, 2, x, y, r);
+    const hg = hCtx.createRadialGradient(x, y, 1, x, y, r);
     hg.addColorStop(0, rand() > 0.5 ? 'rgba(170,170,170,0.4)' : 'rgba(90,90,90,0.4)');
     hg.addColorStop(1, 'rgba(0,0,0,0)');
     hCtx.fillStyle = hg;
@@ -1368,12 +1370,12 @@ function drawEelSkin(maxAnisotropy: number): {
   }
 
   // Pronounced lateral muscle ribs & slimy mucus channels
-  for (let y = 0; y < size; y += 22) {
+  for (let y = 0; y < size; y += 11) {
     const shade = 18 + Math.floor(rand() * 24);
     ctx.strokeStyle = `rgba(${shade}, ${shade + 5}, ${shade + 8}, 0.45)`;
-    ctx.lineWidth = 5 + rand() * 5;
-    const c1 = y + (rand() - 0.5) * 24;
-    const c2 = y + (rand() - 0.5) * 24;
+    ctx.lineWidth = 2.5 + rand() * 2.5;
+    const c1 = y + (rand() - 0.5) * 12;
+    const c2 = y + (rand() - 0.5) * 12;
 
     ctx.beginPath();
     ctx.moveTo(0, y);
@@ -1382,24 +1384,24 @@ function drawEelSkin(maxAnisotropy: number): {
 
     // Raised muscle ridge on heightmap + groove beside it
     hCtx.strokeStyle = '#d4d4d4';
-    hCtx.lineWidth = 7;
+    hCtx.lineWidth = 3.5;
     hCtx.beginPath();
     hCtx.moveTo(0, y);
     hCtx.bezierCurveTo(size * 0.33, c1, size * 0.66, c2, size, y);
     hCtx.stroke();
 
     hCtx.strokeStyle = '#484848';
-    hCtx.lineWidth = 4;
+    hCtx.lineWidth = 2;
     hCtx.beginPath();
-    hCtx.moveTo(0, y + 6);
-    hCtx.bezierCurveTo(size * 0.33, c1 + 6, size * 0.66, c2 + 6, size, y + 6);
+    hCtx.moveTo(0, y + 3);
+    hCtx.bezierCurveTo(size * 0.33, c1 + 3, size * 0.66, c2 + 3, size, y + 3);
     hCtx.stroke();
 
     aCtx.strokeStyle = 'rgba(72, 72, 72, 0.58)';
-    aCtx.lineWidth = 6;
+    aCtx.lineWidth = 3;
     aCtx.beginPath();
-    aCtx.moveTo(0, y + 6);
-    aCtx.bezierCurveTo(size * 0.33, c1 + 6, size * 0.66, c2 + 6, size, y + 6);
+    aCtx.moveTo(0, y + 3);
+    aCtx.bezierCurveTo(size * 0.33, c1 + 3, size * 0.66, c2 + 3, size, y + 3);
     aCtx.stroke();
   }
 
@@ -1407,7 +1409,7 @@ function drawEelSkin(maxAnisotropy: number): {
   for (let i = 0; i < 220; i++) {
     const px = rand() * size;
     const py = rand() * size;
-    const pr = 2 + rand() * 6;
+    const pr = 1 + rand() * 3;
     ctx.fillStyle = `rgba(128, 144, 148, ${0.09 + rand() * 0.16})`;
     ctx.beginPath();
     ctx.arc(px, py, pr, 0, Math.PI * 2);

@@ -46,13 +46,16 @@ const INITIAL_HUD: HudSnapshot = {
 export default function BackroomsGame() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<BackroomsEngine | null>(null);
+  const isInitializedRef = useRef(false);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [webglError, setWebglError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
     const mount = canvasMountRef.current;
-    if (!mount) return;
+    if (!mount || isInitializedRef.current) return;
 
+    isInitializedRef.current = true;
     let engine: BackroomsEngine | null = null;
     try {
       engine = new BackroomsEngine(
@@ -62,6 +65,7 @@ export default function BackroomsGame() {
       );
       engineRef.current = engine;
     } catch (err) {
+      isInitializedRef.current = false;
       const msg =
         err instanceof Error
           ? err.message
@@ -70,8 +74,9 @@ export default function BackroomsGame() {
     }
 
     return () => {
+      isInitializedRef.current = false;
       engineRef.current = null;
-      engine?.dispose();
+      engine?.dispose(true);
     };
   }, []);
 
