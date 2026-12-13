@@ -1,0 +1,200 @@
+'use client';
+
+import { AlertTriangle } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { BackroomsEngine } from '@/lib/game/engine';
+import { HudSnapshot } from '@/lib/game/types';
+import GameOverlays from './GameOverlays';
+import MobileControls from './MobileControls';
+import VhsHud from './VhsHud';
+
+const INITIAL_HUD: HudSnapshot = {
+  phase: 'menu',
+  difficulty: 'normal',
+  graphicsQuality: 'ultra',
+  transitionFade: 0,
+  elapsedSeconds: 0,
+  hasFlashlight: false,
+  flashlightOn: false,
+  battery: 100,
+  batteriesCount: 0,
+  stamina: 100,
+  exhausted: false,
+  crouching: false,
+  hidingInCover: false,
+  leanDirection: 0,
+  fusesCollected: 0,
+  totalFuses: 5,
+  throwablesCount: 0,
+  activeThrowableKind: 'bottle',
+  inventoryOpen: false,
+  interactPrompt: null,
+  exitUnlocked: false,
+  entityDistance: 50,
+  entityState: 'patrol',
+  distortionLevel: 0.08,
+  sanity: 100,
+  killedBy: null,
+  promptMessage: null,
+  bestTimeSeconds: null,
+  muted: false,
+  sensitivity: 1.0,
+  isTouchDevice: false,
+  touchControlsActive: false,
+};
+
+export default function BackroomsGame() {
+  const canvasMountRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<BackroomsEngine | null>(null);
+  const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const [webglError, setWebglError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const mount = canvasMountRef.current;
+    if (!mount) return;
+
+    let engine: BackroomsEngine | null = null;
+    try {
+      engine = new BackroomsEngine(
+        mount,
+        (snapshot) => setHud(snapshot),
+        (errMsg) => setWebglError(errMsg)
+      );
+      engineRef.current = engine;
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'WebGL is unavailable on this browser or device.';
+      queueMicrotask(() => setWebglError(msg));
+    }
+
+    return () => {
+      engineRef.current = null;
+      engine?.dispose();
+    };
+  }, []);
+
+  const handleCanvasClick = useCallback(() => {
+    if (hud.phase === 'playing' && !hud.touchControlsActive) {
+      engineRef.current?.lockPointer();
+    }
+  }, [hud.phase, hud.touchControlsActive]);
+
+  const handleTouchMove = useCallback((x: number, y: number, sprinting: boolean) => {
+    engineRef.current?.setTouchMove(x, y, sprinting);
+  }, []);
+
+  const handleTouchLook = useCallback((dx: number, dy: number) => {
+    engineRef.current?.applyTouchLook(dx, dy);
+  }, []);
+
+  const handleTouchLean = useCallback((dir: -1 | 0 | 1) => {
+    engineRef.current?.setTouchLean(dir);
+  }, []);
+
+  const handleToggleFlashlight = useCallback(() => {
+    engineRef.current?.toggleFlashlight();
+  }, []);
+
+  const handleToggleCrouch = useCallback(() => {
+    engineRef.current?.toggleCrouch();
+  }, []);
+
+  const handleInteract = useCallback(() => {
+    engineRef.current?.interact();
+  }, []);
+
+  const handleThrow = useCallback(() => {
+    engineRef.current?.throwDistraction();
+  }, []);
+
+  const handleOpenInventory = useCallback(() => {
+    engineRef.current?.openInventory(2.2);
+  }, []);
+
+  const handleUseSlot = useCallback((slot: 1 | 2 | 3 | 4) => {
+    engineRef.current?.useInventorySlot(slot);
+  }, []);
+
+  const handlePause = useCallback(() => {
+    engineRef.current?.pauseGame();
+  }, []);
+
+  if (webglError) {
+    return (
+      <main className="w-screen h-screen bg-[#090d0c] text-[#d8f3ff] flex items-center justify-center p-6">
+        <div className="max-w-md border border-red-500/35 bg-[#0e1513] p-6 space-y-3">
+          <div className="flex items-center gap-2 font-mono text-xs text-red-400">
+            <AlertTriangle className="w-4 h-4" aria-hidden="true" />
+            <span>RENDERER INITIALIZATION FAILED</span>
+          </div>
+          <h1 className="font-display text-2xl font-bold">WebGL Unavailable</h1>
+          <p className="text-sm text-[#d8f3ff]/75">{webglError}</p>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main
+      className="relative w-screen h-[100dvh] overflow-hidden bg-[#090d0c]"
+      style={{ touchAction: 'none' }}
+    >
+      <div
+        ref={canvasMountRef}
+        onClick={handleCanvasClick}
+        className={`fixed inset-0 z-0 w-full h-full ${
+          hud.touchControlsActive ? '' : 'cursor-crosshair'
+        }`}
+        style={{ touchAction: 'none' }}
+      />
+
+      <VhsHud hud={hud} onUseSlot={handleUseSlot} />
+
+      {hud.touchControlsActive && hud.phase === 'playing' && (
+        <MobileControls
+          hasFlashlight={hud.hasFlashlight}
+          flashlightOn={hud.flashlightOn}
+          crouching={hud.crouching}
+          battery={hud.battery}
+          leanDirection={hud.leanDirection}
+          interactPrompt={hud.interactPrompt}
+          throwablesCount={hud.throwablesCount}
+          onMove={handleTouchMove}
+          onLook={handleTouchLook}
+          onLean={handleTouchLean}
+          onToggleFlashlight={handleToggleFlashlight}
+          onToggleCrouch={handleToggleCrouch}
+          onInteract={handleInteract}
+          onThrow={handleThrow}
+          onOpenInventory={handleOpenInventory}
+          onPause={handlePause}
+        />
+      )}
+
+      <GameOverlays
+        hud={hud}
+        onStart={() => engineRef.current?.startNewGame()}
+        onResume={() => engineRef.current?.resumeGame()}
+        onRestart={() => engineRef.current?.startNewGame()}
+        onReturnMenu={() => engineRef.current?.returnToMenu()}
+        onToggleMute={() => engineRef.current?.toggleMute()}
+        onToggleTouchControls={(enabled) => engineRef.current?.setTouchControlsEnabled(enabled)}
+        onSensitivityChange={(v) => engineRef.current?.setSensitivity(v)}
+        onCycleDifficulty={() => engineRef.current?.cycleDifficulty()}
+        onCycleGraphics={() => engineRef.current?.cycleGraphicsQuality()}
+        onUnlockMenuAudio={() => engineRef.current?.unlockMenuAudio()}
+        onUiHover={() => engineRef.current?.playUiHover()}
+      />
+
+      {hud.transitionFade > 0.005 && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-40 bg-black pointer-events-none"
+          style={{ opacity: Math.min(1, Math.max(0, hud.transitionFade)) }}
+        />
+      )}
+    </main>
+  );
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Backrooms: Level 0",
+  "description": "A procedural 3D first-person found-footage horror game set in The Backrooms (Level 0) built with Three.js and Web Audio API.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
