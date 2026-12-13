@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  ArrowDownToLine,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
@@ -67,8 +66,7 @@ export default function MobileControls({
   const lookMouseDownRef = useRef(false);
 
   const swipeStartYRef = useRef<number | null>(null);
-  const lastRightTapRef = useRef<number>(0);
-  const rightTapStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
+  const lastCrouchTouchRef = useRef<number>(0);
 
   const [knobOffset, setKnobOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isSprinting, setIsSprinting] = useState(false);
@@ -186,28 +184,23 @@ export default function MobileControls({
 
   const handleLookTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     e.preventDefault();
-    if (e.touches.length === 2 && e.changedTouches.length >= 1) {
-      // Two-finger tap on look zone toggles crouch/hide
-      onToggleCrouch();
-      return;
-    }
+    if (e.target !== e.currentTarget) return;
     if (lookTouchIdRef.current !== null) return;
     const touch = e.changedTouches[0];
     if (!touch) return;
     lookTouchIdRef.current = touch.identifier;
     lookLastPosRef.current = { x: touch.clientX, y: touch.clientY };
-    rightTapStartRef.current = { x: touch.clientX, y: touch.clientY, time: performance.now() };
   };
 
   const handleLookTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
     e.preventDefault();
     if (lookTouchIdRef.current === null || !lookLastPosRef.current) return;
     for (let i = 0; i < e.changedTouches.length; i++) {
-      const t = e.changedTouches[i];
-      if (t.identifier === lookTouchIdRef.current) {
-        const dx = t.clientX - lookLastPosRef.current.x;
-        const dy = t.clientY - lookLastPosRef.current.y;
-        lookLastPosRef.current = { x: t.clientX, y: t.clientY };
+      const touch = e.changedTouches[i];
+      if (touch.identifier === lookTouchIdRef.current) {
+        const dx = touch.clientX - lookLastPosRef.current.x;
+        const dy = touch.clientY - lookLastPosRef.current.y;
+        lookLastPosRef.current = { x: touch.clientX, y: touch.clientY };
         onLook(dx, dy);
         break;
       }
@@ -218,25 +211,7 @@ export default function MobileControls({
     e.preventDefault();
     if (lookTouchIdRef.current === null) return;
     for (let i = 0; i < e.changedTouches.length; i++) {
-      const t = e.changedTouches[i];
-      if (t.identifier === lookTouchIdRef.current) {
-        if (rightTapStartRef.current) {
-          const moved = Math.hypot(
-            t.clientX - rightTapStartRef.current.x,
-            t.clientY - rightTapStartRef.current.y
-          );
-          const dur = performance.now() - rightTapStartRef.current.time;
-          if (moved < 14 && dur < 260) {
-            const now = performance.now();
-            if (now - lastRightTapRef.current < 320) {
-              onToggleFlashlight();
-              lastRightTapRef.current = 0;
-            } else {
-              lastRightTapRef.current = now;
-            }
-          }
-          rightTapStartRef.current = null;
-        }
+      if (e.changedTouches[i].identifier === lookTouchIdRef.current) {
         lookTouchIdRef.current = null;
         lookLastPosRef.current = null;
         break;
@@ -449,73 +424,117 @@ export default function MobileControls({
         <Pause className="w-5 h-5" aria-hidden="true" />
       </button>
 
-      {/* Bottom-Right Action Buttons: Throw (if available), Crouch/Hide, Flashlight */}
-      <div className="fixed bottom-6 right-5 sm:bottom-8 sm:right-7 flex items-center gap-2.5 pointer-events-none">
-        {throwablesCount > 0 && (
-          <button
-            type="button"
-            onTouchStart={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation();
-              onThrow();
-            }}
-            className="pointer-events-auto w-14 h-14 min-w-[56px] min-h-[56px] rounded-full flex flex-col items-center justify-center gap-0.5 border border-emerald-300/55 bg-emerald-500/20 text-emerald-100 cursor-pointer"
-            style={{ touchAction: 'manipulation' }}
-            aria-label="Throw distraction"
-          >
-            <Send className="w-4 h-4" aria-hidden="true" />
-            <span className="font-mono text-[9px] font-semibold tracking-wider whitespace-nowrap">
-              {t.throw}
-            </span>
-          </button>
-        )}
+      {/* Bottom-Right Secondary Action Buttons: Throw (if available) & Flashlight */}
+      {(throwablesCount > 0 || hasFlashlight) && (
+        <div className="fixed bottom-[24px] right-[92px] flex items-center gap-2.5 pointer-events-none">
+          {throwablesCount > 0 && (
+            <button
+              type="button"
+              onTouchStart={(e) => e.stopPropagation()}
+              onTouchMove={(e) => e.stopPropagation()}
+              onTouchEnd={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onThrow();
+              }}
+              className="pointer-events-auto w-14 h-14 min-w-[56px] min-h-[56px] rounded-full flex flex-col items-center justify-center gap-0.5 border border-emerald-300/55 bg-emerald-500/20 text-emerald-100 cursor-pointer"
+              style={{ touchAction: 'manipulation' }}
+              aria-label="Throw distraction"
+            >
+              <Send className="w-4 h-4" aria-hidden="true" />
+              <span className="font-mono text-[9px] font-semibold tracking-wider whitespace-nowrap">
+                {t.throw}
+              </span>
+            </button>
+          )}
 
-        <button
-          type="button"
-          onTouchStart={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleCrouch();
-          }}
-          className={`pointer-events-auto w-14 h-14 min-w-[56px] min-h-[56px] rounded-full flex flex-col items-center justify-center gap-0.5 border transition-colors cursor-pointer ${
-            crouching
-              ? 'bg-emerald-500/25 border-emerald-300/75 text-emerald-200'
-              : 'bg-[#090d0c]/50 border-[#d8f3ff]/25 text-[#d8f3ff]/75'
-          }`}
-          style={{ touchAction: 'manipulation' }}
-          aria-label="Toggle crouch and hide"
+          {hasFlashlight && (
+            <button
+              type="button"
+              onTouchStart={(e) => e.stopPropagation()}
+              onTouchMove={(e) => e.stopPropagation()}
+              onTouchEnd={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleFlashlight();
+              }}
+              className={`pointer-events-auto w-14 h-14 min-w-[56px] min-h-[56px] rounded-full flex flex-col items-center justify-center gap-0.5 border transition-colors cursor-pointer ${
+                flashlightOn
+                  ? lowBattery
+                    ? 'bg-red-950/65 border-red-400/70 text-red-200'
+                    : 'bg-amber-300/20 border-amber-200/70 text-amber-100'
+                  : 'bg-[#090d0c]/50 border-[#d8f3ff]/25 text-[#d8f3ff]/65'
+              }`}
+              style={{ touchAction: 'manipulation' }}
+              aria-label="Toggle flashlight"
+            >
+              <Flashlight className="w-5 h-5" aria-hidden="true" />
+              <span className="font-mono text-[9px] font-semibold tracking-wider whitespace-nowrap">
+                {flashlightOn ? t.on : t.off}
+              </span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Dedicated Minimalist Circular Crouch Button (bottom: 24px, right: 24px) */}
+      <button
+        type="button"
+        onTouchStart={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          lastCrouchTouchRef.current = performance.now();
+          onToggleCrouch();
+        }}
+        onTouchMove={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onTouchEnd={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onTouchCancel={(e) => {
+          e.stopPropagation();
+        }}
+        onMouseDown={(e) => {
+          e.stopPropagation();
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (performance.now() - lastCrouchTouchRef.current < 500) return;
+          onToggleCrouch();
+        }}
+        className={`pointer-events-auto fixed bottom-[24px] right-[24px] w-14 h-14 min-w-[56px] min-h-[56px] rounded-full flex items-center justify-center border transition-opacity duration-150 cursor-pointer ${
+          crouching
+            ? 'bg-emerald-950/80 border-emerald-300/80 text-emerald-100'
+            : 'bg-[#070b0d]/80 border-[#d8f3ff]/45 text-[#e8f6f9]'
+        }`}
+        style={{
+          opacity: crouching ? 0.65 : 0.25,
+          touchAction: 'manipulation',
+        }}
+        aria-label={crouching ? t.hide : t.crouch}
+        aria-pressed={crouching}
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.9}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="w-6 h-6 pointer-events-none"
+          aria-hidden="true"
         >
-          <ArrowDownToLine className="w-4 h-4" aria-hidden="true" />
-          <span className="font-mono text-[9px] font-semibold tracking-wider whitespace-nowrap">
-            {crouching ? t.hide : t.crouch}
-          </span>
-        </button>
-
-        {hasFlashlight && (
-          <button
-            type="button"
-            onTouchStart={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleFlashlight();
-            }}
-            className={`pointer-events-auto w-14 h-14 min-w-[56px] min-h-[56px] rounded-full flex flex-col items-center justify-center gap-0.5 border transition-colors cursor-pointer ${
-              flashlightOn
-                ? lowBattery
-                  ? 'bg-red-950/65 border-red-400/70 text-red-200'
-                  : 'bg-amber-300/20 border-amber-200/70 text-amber-100'
-                : 'bg-[#090d0c]/50 border-[#d8f3ff]/25 text-[#d8f3ff]/65'
-            }`}
-            style={{ touchAction: 'manipulation' }}
-            aria-label="Toggle flashlight"
-          >
-            <Flashlight className="w-5 h-5" aria-hidden="true" />
-            <span className="font-mono text-[9px] font-semibold tracking-wider whitespace-nowrap">
-              {flashlightOn ? t.on : t.off}
-            </span>
-          </button>
-        )}
-      </div>
+          <circle cx="13.5" cy="5.5" r="2.1" />
+          <path d="M9.5 13.5 12 8.5l3.5 2.5" />
+          <path d="M9.5 13.5h5.5l-1 5.5" />
+          <path d="M9.5 13.5 7 18.5h3" />
+        </svg>
+      </button>
     </div>
   );
 }
