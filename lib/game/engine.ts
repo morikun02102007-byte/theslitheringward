@@ -262,13 +262,15 @@ export class BackroomsEngine {
   private flashlightOn = false;
   private battery = 100;
   private batteriesCount = 0;
+  private sedativesCount = 0;
   private keysCollected = 0;
+  private hasMap = false;
   private hasMasterKey = false;
   private flaresCount = 0;
   private collectedItemIds = new Set<string>();
   private throwablesQueue: ('bottle' | 'eraser')[] = [];
   private inventoryOpen = false;
-  private inventoryHideTimer = 0;
+  private monsterGrazeCooldown = 0;
   private mapOpen = false;
   private mapOpenAmount = 0;
   private mapRedrawTimer = 0;
@@ -1593,18 +1595,21 @@ export class BackroomsEngine {
 
     this.updateChunkStreaming(true);
 
-    // Reset Scavenging, Map, Curfew & Inventory
+    // Reset Scavenging, Map, Curfew & Inventory (Starts 100% Empty!)
     this.hasFlashlight = false;
     this.flashlightOn = false;
     this.battery = 100;
     this.batteriesCount = 0;
+    this.sedativesCount = 0;
     this.keysCollected = 0;
+    this.hasMap = false;
     this.hasMasterKey = false;
     this.flaresCount = 0;
     this.collectedItemIds.clear();
     this.throwablesQueue = [];
     this.inventoryOpen = false;
-    this.inventoryHideTimer = 0;
+    this.monsterGrazeCooldown = 0;
+    this.audio.setInventoryMuffled(false);
     this.mapOpen = false;
     this.mapOpenAmount = 0;
     this.mapRedrawTimer = 0;
@@ -1790,8 +1795,10 @@ export class BackroomsEngine {
         flashlightOn: this.flashlightOn,
         battery: this.battery,
         batteriesCount: this.batteriesCount,
+        sedativesCount: this.sedativesCount,
         flaresCount: this.flaresCount,
         throwablesQueue: [...this.throwablesQueue],
+        hasMap: this.hasMap,
         hasMasterKey: this.hasMasterKey,
         generatorsLit: [
           Boolean(this.generatorRigs[0]?.lit),
@@ -1859,11 +1866,13 @@ export class BackroomsEngine {
       this.flashlightOn = Boolean(data.flashlightOn) && this.hasFlashlight;
       this.battery = typeof data.battery === 'number' ? data.battery : 100;
       this.batteriesCount = data.batteriesCount || 0;
+      this.sedativesCount = data.sedativesCount || 0;
       this.flaresCount = data.flaresCount || 0;
       this.throwablesQueue = Array.isArray(data.throwablesQueue) ? [...data.throwablesQueue] : [];
+      this.hasMap = Boolean(data.hasMap);
       this.hasMasterKey = Boolean(data.hasMasterKey);
       this.elapsedSeconds = Number(data.elapsedSeconds) || 0;
-      this.sanity = typeof data.sanity === 'number' ? data.sanity : 100;
+      this.sanity = Math.max(10, Math.min(100, typeof data.sanity === 'number' ? data.sanity : 100));
 
       // Restore collected world items
       const collectedSet = new Set(data.collectedItemIds || []);
@@ -2005,23 +2014,41 @@ export class BackroomsEngine {
     );
   }
 
-  public openInventory(duration = 2.0): void {
-    if (this.phase !== 'playing') return;
+  public openInventory(): void {
+    if (this.phase !== 'playing' || this.inventoryOpen) return;
     this.inventoryOpen = true;
-    this.inventoryHideTimer = duration;
+    this.keys.clear();
+    this.touchMoveX = 0;
+    this.touchMoveY = 0;
+    this.touchSprinting = false;
+    this.touchLeanDir = 0;
+    this.audio.unlock();
+    this.audio.setInventoryMuffled(true);
+    this.audio.playInventoryToggle(true);
+    if (document.pointerLockElement === this.renderer.domElement) {
+      document.exitPointerLock();
+    }
+    this.emitHud();
+  }
+
+  public closeInventory(): void {
+    if (!this.inventoryOpen) return;
+    this.inventoryOpen = false;
+    this.audio.setInventoryMuffled(false);
+    this.audio.playInventoryToggle(false);
+    if (this.phase === 'playing' && !this.isTouchControlsActive()) {
+      this.lockPointer();
+    }
     this.emitHud();
   }
 
   public toggleInventory(): void {
     if (this.phase !== 'playing') return;
     if (this.inventoryOpen) {
-      this.inventoryOpen = false;
-      this.inventoryHideTimer = 0;
+      this.closeInventory();
     } else {
-      this.inventoryOpen = true;
-      this.inventoryHideTimer = 2.0;
+      this.openInventory();
     }
-    this.emitHud();
   }
 
   public toggleFlashlight(): void {
@@ -2067,14 +2094,41 @@ export class BackroomsEngine {
     this.batteriesCount -= 1;
     this.battery = Math.min(100, this.battery + 65);
     this.audio.playItemPickup('battery');
-    this.openInventory(2.0);
-    this.setPrompt(tPrompts.batteryReloaded, 2.0);
+    this.setPrompt(tPrompts.batteryReloaded, 2.2);
+    this.saveProgress();
+    this.emitHud();
+  }
+
+  public useSedative(): void {
+    if (this.phase !== 'playing') return;
+    const tPrompts = I18N[this.language].prompts;
+    if (this.sedativesCount <= 0) {
+      this.setPrompt(tPrompts.noSedatives, 2.0);
+      return;
+    }
+    if (this.sanity >= 98) {
+      this.setPrompt(tPrompts.sedativeNotNeeded, 1.8);
+      return;
+    }
+    this.audio.unlock();
+    this.sedativesCount -= 1;
+    this.sanity = Math.min(100, this.sanity + 45);
+    this.phantomFlickerTimer = 0;
+    this.phantomDreadSwell = 0;
+    this.audio.playSedativeUse();
+    this.setPrompt(tPrompts.sedativeUsed, 2.8);
+    this.saveProgress();
     this.emitHud();
   }
 
   public toggleMap(): void {
     if (this.phase !== 'playing') return;
     this.audio.unlock();
+    if (!this.hasMap) {
+      this.setPrompt(I18N[this.language].prompts.needMapFirst, 2.4);
+      this.emitHud();
+      return;
+    }
     this.mapOpen = !this.mapOpen;
     this.audio.playPaperMapRustle();
     if (this.mapOpen) {
@@ -2169,15 +2223,22 @@ export class BackroomsEngine {
       this.battery = 100;
       this.audio.playItemPickup('flashlight');
       this.setPrompt(tPrompts.flashlightAcquired, 3.4);
-      this.openInventory(2.2);
     } else if (item.kind === 'battery') {
       this.batteriesCount += 1;
       this.audio.playItemPickup('battery');
       this.setPrompt(tPrompts.batteryAcquired, 2.4);
-      this.openInventory(2.0);
+    } else if (item.kind === 'map') {
+      this.hasMap = true;
+      this.audio.playPaperMapRustle();
+      this.redrawPaperMap();
+      this.setPrompt(tPrompts.mapAcquired, 3.4);
+    } else if (item.kind === 'sedative') {
+      this.sedativesCount += 1;
+      this.audio.playItemPickup('battery');
+      this.setPrompt(tPrompts.sedativeAcquired(this.sedativesCount), 3.2);
     } else if (item.kind === 'master_key' || item.kind === 'key') {
       this.hasMasterKey = true;
-      this.sanity = Math.min(100, this.sanity + 16);
+      this.sanity = Math.min(100, this.sanity + 14);
       this.audio.playItemPickup('key', TOTAL_KEYS, TOTAL_KEYS);
       if (this.mainGateRig) {
         this.mainGateRig.masterKeyLed.material = this.mainGateRig.ledKeyGoldMat;
@@ -2188,17 +2249,14 @@ export class BackroomsEngine {
         this.exitUnlocked ? tPrompts.gateReady : tPrompts.masterKeyAcquired,
         4.6
       );
-      this.openInventory(2.2);
     } else if (item.kind === 'flare') {
       this.flaresCount += 1;
       this.audio.playItemPickup('battery');
       this.setPrompt(tPrompts.flareAcquired(this.flaresCount), 3.0);
-      this.openInventory(2.2);
     } else {
       this.throwablesQueue.push(item.kind);
       this.audio.playItemPickup(item.kind);
       this.setPrompt(tPrompts.throwableAcquired(item.kind), 2.8);
-      this.openInventory(2.0);
     }
 
     this.interactTarget = null;
@@ -2305,9 +2363,44 @@ export class BackroomsEngine {
     });
   }
 
+  public throwSpecificDistraction(preferredKind: 'bottle' | 'eraser'): void {
+    if (this.phase !== 'playing') return;
+    const idx = this.throwablesQueue.indexOf(preferredKind);
+    if (idx === -1) {
+      this.throwDistraction();
+      return;
+    }
+    this.throwablesQueue.splice(idx, 1);
+    this.audio.unlock();
+    this.launchProjectile(preferredKind);
+    this.saveProgress();
+    this.emitHud();
+  }
+
+  public useInventoryItem(
+    kind: 'flashlight' | 'battery' | 'sedative' | 'map' | 'bottle' | 'eraser' | 'flare'
+  ): void {
+    if (this.phase !== 'playing') return;
+    if (kind === 'flashlight') {
+      this.toggleFlashlight();
+    } else if (kind === 'battery') {
+      this.useBattery();
+    } else if (kind === 'sedative') {
+      this.useSedative();
+    } else if (kind === 'map') {
+      if (!this.mapOpen) {
+        this.toggleMap();
+      }
+    } else if (kind === 'bottle' || kind === 'eraser') {
+      this.throwSpecificDistraction(kind);
+    } else if (kind === 'flare') {
+      this.throwFlare();
+    }
+    this.closeInventory();
+  }
+
   public useInventorySlot(slot: 1 | 2 | 3 | 4 | 5): void {
     if (this.phase !== 'playing') return;
-    this.openInventory(2.0);
     if (slot === 1) {
       this.toggleFlashlight();
     } else if (slot === 2) {
@@ -2349,6 +2442,8 @@ export class BackroomsEngine {
     this.touchMoveY = 0;
     this.touchSprinting = false;
     this.touchLeanDir = 0;
+    this.inventoryOpen = false;
+    this.audio.setInventoryMuffled(false);
     this.saveProgress();
     this.phase = 'paused';
     if (document.pointerLockElement === this.renderer.domElement) {
@@ -2412,7 +2507,9 @@ export class BackroomsEngine {
     if (document.pointerLockElement === this.renderer.domElement) {
       document.exitPointerLock();
     }
+    this.audio.setInventoryMuffled(false);
     this.audio.playUiSelect(false);
+    this.inventoryOpen = false;
     this.touchMoveX = 0;
     this.touchMoveY = 0;
     this.touchSprinting = false;
@@ -2600,6 +2697,20 @@ export class BackroomsEngine {
     this.keys.add(e.code);
 
     if (this.phase === 'playing') {
+      if ((e.code === 'Tab' || e.code === 'KeyI') && !e.repeat) {
+        e.preventDefault();
+        this.toggleInventory();
+        return;
+      }
+      if (e.code === 'Escape' && this.inventoryOpen && !e.repeat) {
+        e.preventDefault();
+        this.closeInventory();
+        return;
+      }
+      if (this.inventoryOpen) {
+        return;
+      }
+
       if (e.code === 'KeyF' && !e.repeat) {
         this.toggleFlashlight();
       } else if ((e.code === 'KeyC' || e.code === 'ControlLeft') && !e.repeat) {
@@ -2616,9 +2727,6 @@ export class BackroomsEngine {
         this.throwFlare();
       } else if (e.code === 'KeyM' && !e.repeat) {
         this.toggleMap();
-      } else if (e.code === 'Tab' && !e.repeat) {
-        e.preventDefault();
-        this.toggleInventory();
       } else if (e.code === 'Digit1' && !e.repeat) {
         this.useInventorySlot(1);
       } else if (e.code === 'Digit2' && !e.repeat) {
@@ -2848,13 +2956,14 @@ export class BackroomsEngine {
       PLAYER_RADIUS * 0.72
     );
 
-    // Dynamic FOV: sprint + crouch + sanity & chase dolly-zoom warp
-    const sanityStress = Math.max(0, 1 - this.sanity / 100);
+    // Dynamic FOV: sprint + crouch + Shrinking Brain FOV warping + chase dolly-zoom
+    const brainAtrophy = Math.max(0, (100 - this.sanity) / 90);
     const chaseWarp = this.chaseProximity * 10.5;
     const dollyWarp =
-      sanityStress * 5.2 +
-      Math.sin(this.totalRuntime * (2.15 + this.chaseProximity * 4.5)) *
-        (sanityStress * 3.8 + this.chaseProximity * 2.4) +
+      brainAtrophy * 6.5 +
+      Math.sin(this.totalRuntime * (1.85 + brainAtrophy * 1.4 + this.chaseProximity * 4.5)) *
+        (brainAtrophy * 5.2 + this.chaseProximity * 2.4) +
+      Math.sin(this.totalRuntime * 5.4) * (brainAtrophy * 2.1) +
       chaseWarp;
     const targetFov = (isSprinting ? 78 : this.crouching ? 68 : 72) + dollyWarp;
     if (Math.abs(this.camera.fov - targetFov) > 0.04) {
@@ -3441,6 +3550,7 @@ export class BackroomsEngine {
         this.audio.playEelVocal(ex, 1.5, ez, 0.95);
         this.eelAggroFreezeTimer = 0.4;
         this.eelBurstCooldown = 3.2;
+        this.sanity = Math.max(10, this.sanity - 4);
         this.triggerCameraFlinch(1);
       }
       this.eelState = 'chase';
@@ -3659,6 +3769,7 @@ export class BackroomsEngine {
         this.audio.playAggroSting('nurse');
         this.nurseAggroFreezeTimer = 0.4;
         this.nurseBurstCooldown = 3.0;
+        this.sanity = Math.max(10, this.sanity - 4);
         this.triggerCameraFlinch(-1);
       }
       this.nurseState = 'chase';
@@ -3889,6 +4000,7 @@ export class BackroomsEngine {
         this.sharkTarget = { x: px, z: pz };
         this.audio.playSharkSplashBreach(sx, 0.5, sz);
         this.audio.playAggroSting('shark');
+        this.sanity = Math.max(10, this.sanity - 4);
         this.triggerCameraFlinch(Math.random() > 0.5 ? 1 : -1);
       }
     } else if (this.sharkState === 'breaching') {
@@ -4002,12 +4114,14 @@ export class BackroomsEngine {
     if (_forward.lengthSq() > 1e-5) _forward.normalize();
     _right.crossVectors(_forward, _up).normalize();
 
-    // A. Peripheral Hallucinations ("Corner-of-the-Eye" Scares)
+    const atrophyNorm = Math.max(0, (100 - this.sanity) / 90);
+
+    // A. Peripheral Hallucinations ("Corner-of-the-Eye" Scares — escalate as Brain shrinks)
     if (this.peripheralState === 'idle') {
-      this.peripheralCooldown -= delta;
+      this.peripheralCooldown -= delta * (1 + atrophyNorm * 1.45);
       if (
         this.peripheralCooldown <= 0 &&
-        this.sanity < 82 &&
+        this.sanity < 84 &&
         this.chaseProximity < 0.1 &&
         minMonsterDist > 12
       ) {
@@ -4056,11 +4170,11 @@ export class BackroomsEngine {
         this.peripheralTimer = 0.13;
         this.audio.playPeripheralWhisper(this.peripheralSide);
         this.triggerCameraFlinch(this.peripheralSide);
-        this.sanity = Math.max(0, this.sanity - 5);
+        this.sanity = Math.max(10, this.sanity - 6);
       } else if (this.peripheralTimer <= 0) {
         this.peripheralGhostRig.root.visible = false;
         this.peripheralState = 'idle';
-        this.peripheralCooldown = 16 + Math.random() * 10;
+        this.peripheralCooldown = Math.max(5.5, 16 - atrophyNorm * 9 + Math.random() * 6);
       }
     } else if (this.peripheralState === 'snapping') {
       this.peripheralTimer -= delta;
@@ -4072,22 +4186,20 @@ export class BackroomsEngine {
       if (this.peripheralTimer <= 0) {
         this.peripheralGhostRig.root.visible = false;
         this.peripheralState = 'idle';
-        this.peripheralCooldown = 20 + Math.random() * 14;
+        this.peripheralCooldown = Math.max(6.5, 19 - atrophyNorm * 10 + Math.random() * 7);
       }
     }
 
-    // B. Auditory Deception (Mimic Footsteps, Door Knocks & Ward Humming)
+    // B. Auditory Deception (Mimic Footsteps, Door Knocks & Whispering Voices)
     if (this.mimicStepCooldown > 0) this.mimicStepCooldown -= delta;
     if (
-      this.wasPlayerMoving &&
-      !playerMoving &&
-      this.sanity < 84 &&
+      (this.wasPlayerMoving && !playerMoving && this.sanity < 84 || this.sanity < 52) &&
       this.mimicStepCooldown <= 0 &&
       this.chaseProximity < 0.1
     ) {
       this.mimicStepPending = true;
-      this.mimicStepTimer = 0.48;
-      this.mimicStepCooldown = 12 + Math.random() * 8;
+      this.mimicStepTimer = 0.42;
+      this.mimicStepCooldown = Math.max(3.8, 12 - atrophyNorm * 7 + Math.random() * 4);
     }
     this.wasPlayerMoving = playerMoving;
 
@@ -4098,12 +4210,15 @@ export class BackroomsEngine {
         const bx = this.playerPos.x - _forward.x * 2.1 + _right.x * (Math.random() - 0.5) * 0.8;
         const bz = this.playerPos.z - _forward.z * 2.1 + _right.z * (Math.random() - 0.5) * 0.8;
         this.audio.playMimicFootstep(bx, 0.1, bz);
+        if (this.sanity < 62 && Math.random() < 0.55) {
+          this.audio.playPeripheralWhisper(Math.random() > 0.5 ? 1 : -1);
+        }
       }
     }
 
     this.doorKnockCooldown -= delta;
     if (this.doorKnockCooldown <= 0 && this.chaseProximity < 0.1) {
-      this.doorKnockCooldown = 16 + Math.random() * 12;
+      this.doorKnockCooldown = Math.max(6, 16 - atrophyNorm * 8 + Math.random() * 8);
       const side = Math.random() > 0.5 ? 1 : -1;
       const kx = this.playerPos.x + _right.x * side * 3.6 - _forward.x * 1.4;
       const kz = this.playerPos.z + _right.z * side * 3.6 - _forward.z * 1.4;
@@ -4112,13 +4227,16 @@ export class BackroomsEngine {
 
     this.phantomHumCooldown -= delta;
     if (this.phantomHumCooldown <= 0 && this.chaseProximity < 0.1 && this.sanity < 88) {
-      this.phantomHumCooldown = 22 + Math.random() * 14;
+      this.phantomHumCooldown = Math.max(6.5, 21 - atrophyNorm * 12 + Math.random() * 8);
       const ang = Math.random() * Math.PI * 2;
       this.audio.playPhantomHum(
         this.playerPos.x + Math.cos(ang) * 7.5,
         1.5,
         this.playerPos.z + Math.sin(ang) * 7.5
       );
+      if (this.sanity < 55) {
+        this.audio.playPeripheralWhisper(Math.random() > 0.5 ? 1 : -1);
+      }
     }
 
     // C. Mirror Reflection Scares (Flashlight Sweep)
@@ -4154,7 +4272,7 @@ export class BackroomsEngine {
             m.reflectionMat.opacity = 0.9;
             this.audio.playMirrorReflectionScare();
             this.triggerCameraFlinch(1);
-            this.sanity = Math.max(0, this.sanity - 7);
+            this.sanity = Math.max(10, this.sanity - 7);
           }
         }
       }
@@ -4162,7 +4280,7 @@ export class BackroomsEngine {
 
     // 1. Phantom Sighting ("Don't Look")
     if (this.phantomState === 'idle') {
-      this.phantomCooldown -= delta;
+      this.phantomCooldown -= delta * (1 + atrophyNorm * 1.35);
       if (this.phantomCooldown <= 2.4 && this.phantomCooldown > 0) {
         this.phantomDreadSwell = Math.max(this.phantomDreadSwell, 0.72);
       }
@@ -4240,7 +4358,7 @@ export class BackroomsEngine {
           this.phantomState = 'triggered';
           this.phantomFlickerTimer = 0.38;
           this.phantomWaitTimer = 0.22;
-          this.sanity = Math.max(0, this.sanity - 12);
+          this.sanity = Math.max(10, this.sanity - 12);
           this.audio.playPhantomSting(px, 1.8, pz);
         }
       } else {
@@ -4250,7 +4368,7 @@ export class BackroomsEngine {
       if (this.phantomWaitTimer <= 0 || distP < 3.5) {
         this.phantomRig.root.visible = false;
         this.phantomState = 'idle';
-        this.phantomCooldown = 20 + Math.random() * 14;
+        this.phantomCooldown = Math.max(8, 20 - atrophyNorm * 10 + Math.random() * 10);
       }
     } else if (this.phantomState === 'triggered') {
       this.phantomWaitTimer -= delta;
@@ -4258,7 +4376,7 @@ export class BackroomsEngine {
       if (this.phantomWaitTimer <= 0) {
         this.phantomRig.root.visible = false;
         this.phantomState = 'idle';
-        this.phantomCooldown = 22 + Math.random() * 15;
+        this.phantomCooldown = Math.max(9, 22 - atrophyNorm * 11 + Math.random() * 10);
       }
     }
 
@@ -4399,6 +4517,7 @@ export class BackroomsEngine {
     this.phantomRig.root.visible = false;
     this.peripheralGhostRig.root.visible = false;
     this.inventoryOpen = false;
+    this.audio.setInventoryMuffled(false);
     this.interactPrompt = null;
     this.flashlight.intensity = 0;
     this.volumetricBeam.visible = false;
@@ -4604,6 +4723,13 @@ export class BackroomsEngine {
 
   private emitHud(): void {
     const { minDistance, activeState } = this.getCombinedEntityState();
+    let bottlesCount = 0;
+    let erasersCount = 0;
+    for (let i = 0; i < this.throwablesQueue.length; i++) {
+      if (this.throwablesQueue[i] === 'bottle') bottlesCount++;
+      else erasersCount++;
+    }
+
     this.onHudUpdate({
       phase: this.phase,
       language: this.language,
@@ -4615,6 +4741,7 @@ export class BackroomsEngine {
       flashlightOn: this.flashlightOn,
       battery: this.battery,
       batteriesCount: this.batteriesCount,
+      sedativesCount: this.sedativesCount,
       stamina: this.stamina,
       exhausted: this.exhausted,
       crouching: this.crouching,
@@ -4624,8 +4751,11 @@ export class BackroomsEngine {
       totalFuses: TOTAL_KEYS,
       generatorsLit: this.keysCollected,
       totalGenerators: TOTAL_GENERATORS,
+      hasMap: this.hasMap,
       hasMasterKey: this.hasMasterKey,
       flaresCount: this.flaresCount,
+      bottlesCount,
+      erasersCount,
       throwablesCount: this.throwablesQueue.length,
       activeThrowableKind: this.throwablesQueue[0] ?? 'bottle',
       inventoryOpen: this.inventoryOpen,
@@ -4786,6 +4916,24 @@ export class BackroomsEngine {
           this.beginGameplayImmediate();
         }
       }
+    } else if (this.phase === 'playing' && this.inventoryOpen) {
+      // Freeze active simulation behind blurred AAA fullscreen inventory
+      this.paperMapRig.root.visible = false;
+      this.updateNearestCeilingLights(this.totalRuntime);
+      this.updateParticles(delta * 0.25);
+      this.syncAudioListener();
+      this.audio.updateAmbience(true, 1, 0, false, false, false, 0, this.sanity, 0);
+
+      const sanityStress = Math.max(0, 1 - this.sanity / 100);
+      postDistortion = 0.08 + sanityStress * 0.25;
+      postPanic = sanityStress * 0.35;
+      dangerPulse = 0;
+
+      this.hudSyncTimer += delta;
+      if (this.hudSyncTimer >= 0.08) {
+        this.hudSyncTimer = 0;
+        this.emitHud();
+      }
     } else if (this.phase === 'playing') {
       this.elapsedSeconds += delta;
 
@@ -4803,19 +4951,13 @@ export class BackroomsEngine {
         }
       }
 
-      if (this.inventoryOpen && this.inventoryHideTimer > 0) {
-        this.inventoryHideTimer -= delta;
-        if (this.inventoryHideTimer <= 0) {
-          this.inventoryOpen = false;
-        }
-      }
-
       // Curfew PA Broadcast Cycle ("Giờ Giới Nghiêm")
       if (!this.curfewActive) {
         this.curfewCooldown -= delta;
         if (this.curfewCooldown <= 0) {
           this.curfewActive = true;
           this.curfewTimer = 60.0;
+          this.sanity = Math.max(10, this.sanity - 8);
           this.audio.playCurfewPaBroadcast();
           this.setPrompt(I18N[this.language].prompts.curfewAlert, 5.8);
           this.redrawPaperMap();
@@ -4871,19 +5013,69 @@ export class BackroomsEngine {
       this.chaseProximity = isChasing ? Math.max(0, 1 - minChaseDist / 18) : 0;
       this.chaseElectromagnetic = isChasing ? Math.max(0, 1 - minChaseDist / 12) : 0;
 
+      if (this.monsterGrazeCooldown > 0) {
+        this.monsterGrazeCooldown = Math.max(0, this.monsterGrazeCooldown - delta);
+      }
+      if (isChasing && minChaseDist < 2.6 && this.monsterGrazeCooldown <= 0) {
+        this.monsterGrazeCooldown = 2.6;
+        this.sanity = Math.max(10, this.sanity - 7);
+      }
+
       this.updateParticles(delta);
       this.updatePsychologicalEvents(delta, minMonsterDist, moving);
       this.syncAudioListener();
 
       const proximityIntensity = Math.max(0, 1 - minMonsterDist / 22);
 
-      if (proximityIntensity > 0.22 || !this.flashlightOn) {
-        this.sanity = Math.max(
-          0,
-          this.sanity - (proximityIntensity * 4.8 + (!this.flashlightOn ? 0.65 : 0)) * delta
-        );
+      // Safe warm light pool check (active light fixtures, lit generators, or burning flares)
+      let nearWarmLightPool = false;
+      for (let i = 0; i < this.lightFixtures.length; i++) {
+        const f = this.lightFixtures[i];
+        if (this.totalRuntime < f.disabledUntil) continue;
+        const dx = this.playerPos.x - f.x;
+        const dz = this.playerPos.z - f.z;
+        if (dx * dx + dz * dz <= 20.25) {
+          nearWarmLightPool = true;
+          break;
+        }
+      }
+      if (!nearWarmLightPool) {
+        for (let i = 0; i < this.generatorRigs.length; i++) {
+          const gen = this.generatorRigs[i];
+          if (!gen.lit) continue;
+          const dx = this.playerPos.x - gen.x;
+          const dz = this.playerPos.z - gen.z;
+          if (dx * dx + dz * dz <= 36) {
+            nearWarmLightPool = true;
+            break;
+          }
+        }
+      }
+      if (!nearWarmLightPool) {
+        for (let i = 0; i < this.activeLitFlares.length; i++) {
+          const flare = this.activeLitFlares[i];
+          const dx = this.playerPos.x - flare.x;
+          const dz = this.playerPos.z - flare.z;
+          if (dx * dx + dz * dz <= 49) {
+            nearWarmLightPool = true;
+            break;
+          }
+        }
+      }
+
+      // Shrinking Brain Integrity (100% down to 10%)
+      if (nearWarmLightPool && !isChasing && minMonsterDist > 12) {
+        this.sanity = Math.min(100, this.sanity + 1.65 * delta);
       } else {
-        this.sanity = Math.min(100, this.sanity + 0.9 * delta);
+        const darknessDrain = !this.flashlightOn && !nearWarmLightPool ? 0.95 : 0;
+        const chaseDrain = proximityIntensity * 4.8 + (isChasing ? 1.4 : 0);
+        const curfewDrain = this.curfewActive && !this.hidingInCover ? 0.75 : 0;
+        const totalDrain = darknessDrain + chaseDrain + curfewDrain;
+        if (totalDrain > 0) {
+          this.sanity = Math.max(10, this.sanity - totalDrain * delta);
+        } else if (!isChasing && minMonsterDist > 16) {
+          this.sanity = Math.min(100, this.sanity + 0.45 * delta);
+        }
       }
 
       this.audio.updateAmbience(

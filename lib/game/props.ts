@@ -928,6 +928,43 @@ export function createWorldItemBuilder() {
   const flareStickGeo = trackGeo(new THREE.CylinderGeometry(0.022, 0.022, 0.22, 10));
   const flareCapGeo = trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.035, 10));
 
+  // Sedative Pill Bottle & Paper Map Materials & Geometries
+  const sedBottleMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xb45309,
+      roughness: 0.22,
+      metalness: 0.08,
+      clearcoat: 0.7,
+    })
+  );
+  const sedCapMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      roughness: 0.45,
+      metalness: 0.05,
+    })
+  );
+  const mapPaperMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xdccaa4,
+      roughness: 0.88,
+      metalness: 0.02,
+    })
+  );
+  const mapInkMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x7f1d1d,
+      roughness: 0.7,
+    })
+  );
+
+  // Sedative & Map Geometries
+  const sedBodyGeo = trackGeo(new THREE.CylinderGeometry(0.03, 0.03, 0.095, 10));
+  const sedCapGeo = trackGeo(new THREE.CylinderGeometry(0.026, 0.026, 0.024, 10));
+  const sedLabelGeo = trackGeo(new THREE.CylinderGeometry(0.031, 0.031, 0.044, 10));
+  const mapSheetGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.014, 0.17));
+  const mapMarkGeo = trackGeo(new THREE.BoxGeometry(0.08, 0.016, 0.02));
+
   // Bottle Geometries
   const botBodyGeo = trackGeo(new THREE.CylinderGeometry(0.048, 0.05, 0.2, 10));
   const botShoulderGeo = trackGeo(new THREE.CylinderGeometry(0.022, 0.048, 0.06, 10));
@@ -1058,6 +1095,43 @@ export function createWorldItemBuilder() {
       floatingPart.add(tooth);
 
       glintLight = new THREE.PointLight(0x38bdf8, 0.52, 2.4, 2);
+      glintLight.position.set(0, 0.24, 0);
+      group.add(glintLight);
+    } else if (kind === 'sedative') {
+      const bottle = new THREE.Mesh(sedBodyGeo, sedBottleMat);
+      bottle.position.y = 0.048;
+      bottle.castShadow = true;
+      floatingPart.add(bottle);
+
+      const label = new THREE.Mesh(sedLabelGeo, sedCapMat);
+      label.position.y = 0.048;
+      floatingPart.add(label);
+
+      const cap = new THREE.Mesh(sedCapGeo, sedCapMat);
+      cap.position.y = 0.104;
+      floatingPart.add(cap);
+
+      glintLight = new THREE.PointLight(0x34d399, 0.65, 2.6, 2);
+      glintLight.position.set(0, 0.24, 0);
+      group.add(glintLight);
+    } else if (kind === 'map') {
+      const sheet = new THREE.Mesh(mapSheetGeo, mapPaperMat);
+      sheet.position.y = 0.012;
+      sheet.rotation.y = 0.2;
+      sheet.castShadow = true;
+      floatingPart.add(sheet);
+
+      const markA = new THREE.Mesh(mapMarkGeo, mapInkMat);
+      markA.position.set(-0.02, 0.014, 0.01);
+      markA.rotation.y = 0.7;
+      floatingPart.add(markA);
+
+      const markB = new THREE.Mesh(mapMarkGeo, mapInkMat);
+      markB.position.set(0.03, 0.014, -0.02);
+      markB.rotation.y = -0.3;
+      floatingPart.add(markB);
+
+      glintLight = new THREE.PointLight(0xfde68a, 0.68, 2.6, 2);
       glintLight.position.set(0, 0.24, 0);
       group.add(glintLight);
     } else if (kind === 'bottle') {

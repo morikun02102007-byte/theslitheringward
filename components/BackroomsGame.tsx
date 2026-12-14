@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackroomsEngine } from '@/lib/game/engine';
 import { HudSnapshot } from '@/lib/game/types';
 import GameOverlays from './GameOverlays';
+import InventoryOverlay, { UsableInventoryKind } from './InventoryOverlay';
 import MobileControls from './MobileControls';
 import OrientationLockOverlay from './OrientationLockOverlay';
 import StudioIntro from './StudioIntro';
@@ -21,6 +22,7 @@ const INITIAL_HUD: HudSnapshot = {
   flashlightOn: false,
   battery: 100,
   batteriesCount: 0,
+  sedativesCount: 0,
   stamina: 100,
   exhausted: false,
   crouching: false,
@@ -30,8 +32,11 @@ const INITIAL_HUD: HudSnapshot = {
   totalFuses: 3,
   generatorsLit: 0,
   totalGenerators: 3,
+  hasMap: false,
   hasMasterKey: false,
   flaresCount: 0,
+  bottlesCount: 0,
+  erasersCount: 0,
   throwablesCount: 0,
   activeThrowableKind: 'bottle',
   inventoryOpen: false,
@@ -138,10 +143,10 @@ export default function BackroomsGame() {
   }, []);
 
   const handleCanvasClick = useCallback(() => {
-    if (hud.phase === 'playing' && !hud.touchControlsActive) {
+    if (hud.phase === 'playing' && !hud.touchControlsActive && !hud.inventoryOpen) {
       engineRef.current?.lockPointer();
     }
-  }, [hud.phase, hud.touchControlsActive]);
+  }, [hud.inventoryOpen, hud.phase, hud.touchControlsActive]);
 
   const handleTouchMove = useCallback((x: number, y: number, sprinting: boolean) => {
     engineRef.current?.setTouchMove(x, y, sprinting);
@@ -180,11 +185,15 @@ export default function BackroomsGame() {
   }, []);
 
   const handleOpenInventory = useCallback(() => {
-    engineRef.current?.openInventory(2.2);
+    engineRef.current?.openInventory();
   }, []);
 
-  const handleUseSlot = useCallback((slot: 1 | 2 | 3 | 4 | 5) => {
-    engineRef.current?.useInventorySlot(slot);
+  const handleCloseInventory = useCallback(() => {
+    engineRef.current?.closeInventory();
+  }, []);
+
+  const handleUseInventoryItem = useCallback((kind: UsableInventoryKind) => {
+    engineRef.current?.useInventoryItem(kind);
   }, []);
 
   const handlePause = useCallback(() => {
@@ -232,9 +241,15 @@ export default function BackroomsGame() {
         style={{ touchAction: 'none' }}
       />
 
-      <VhsHud hud={hud} onUseSlot={handleUseSlot} />
+      <VhsHud hud={hud} />
 
-      {hud.touchControlsActive && hud.phase === 'playing' && (
+      <InventoryOverlay
+        hud={hud}
+        onClose={handleCloseInventory}
+        onUseItem={handleUseInventoryItem}
+      />
+
+      {hud.touchControlsActive && hud.phase === 'playing' && !hud.inventoryOpen && (
         <MobileControls
           language={hud.language}
           hasFlashlight={hud.hasFlashlight}

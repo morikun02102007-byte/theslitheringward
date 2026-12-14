@@ -782,8 +782,9 @@ export function generateMaze(
     });
   };
 
-  // Flashlight on Reception Desk
-  addItem('flashlight', receptionDesk.x - 0.22, 1.04, receptionDesk.z + 0.14);
+  // Flashlight & Paper Map on Reception Desk (Player starts empty-handed!)
+  addItem('flashlight', receptionDesk.x - 0.24, 1.04, receptionDesk.z + 0.14);
+  addItem('map', receptionDesk.x + 0.26, 1.04, receptionDesk.z + 0.14);
 
   // Gate Master Key inside Morgue Supervisor Office (Culvert NW)
   const masterKeyWp = gridToWorld(6, 20);
@@ -810,6 +811,14 @@ export function generateMaze(
     }
     return null;
   };
+
+  const sedativeCount = difficulty === 'nightmare' ? 5 : 7;
+  for (let i = 0; i < sedativeCount; i++) {
+    const pool =
+      i % 3 === 0 ? hospitalWalkable : i % 3 === 1 ? culvertWalkable : courtyardWalkable;
+    const p = pickCell(pool);
+    if (p) addItem('sedative', p.x + (rand() - 0.5) * 0.9, 0.12, p.z + (rand() - 0.5) * 0.9);
+  }
 
   const batteryCount = difficulty === 'nightmare' ? 6 : 9;
   for (let i = 0; i < batteryCount; i++) {

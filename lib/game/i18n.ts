@@ -93,6 +93,42 @@ export interface LocalizationBundle {
       battery: string;
       key: string;
       masterKey: string;
+      map: string;
+      sedative: string;
+      bottle: string;
+      eraser: string;
+      flare: string;
+    };
+  };
+  inventory: {
+    title: string;
+    subtitle: string;
+    emptyState: string;
+    closeHint: string;
+    closeBtn: string;
+    brainTitle: string;
+    brainIntegrityLabel: string;
+    brainStates: {
+      stable: string;
+      uneasy: string;
+      shrinking: string;
+      critical: string;
+    };
+    brainHint: string;
+    actions: {
+      equip: string;
+      toggleOn: string;
+      toggleOff: string;
+      use: string;
+      throw: string;
+      holdMap: string;
+    };
+    descriptions: {
+      flashlight: string;
+      battery: string;
+      masterKey: string;
+      map: string;
+      sedative: string;
       bottle: string;
       eraser: string;
       flare: string;
@@ -122,6 +158,12 @@ export interface LocalizationBundle {
     allKeysFound: string;
     keyProgress: (collected: number, total: number) => string;
     masterKeyAcquired: string;
+    mapAcquired: string;
+    needMapFirst: string;
+    sedativeAcquired: (count: number) => string;
+    sedativeUsed: string;
+    noSedatives: string;
+    sedativeNotNeeded: string;
     generatorLit: (lit: number, total: number) => string;
     allGeneratorsLit: string;
     gateReady: string;
@@ -263,13 +305,49 @@ export const I18N: Record<Language, LocalizationBundle> = {
       rotateLandscape: 'Xoay ngang máy để chơi mượt hơn',
       emptySlot: 'TRỐNG',
       itemNames: {
-        flashlight: 'ĐÈN PIN',
-        battery: 'PIN DỰ PHÒNG',
-        key: 'CHÌA TỔNG',
-        masterKey: 'CHÌA TỔNG',
+        flashlight: 'ĐÈN PIN CŨ',
+        battery: 'PIN KIỀM',
+        key: 'CHÌA KHÓA THOÁT HIỂM',
+        masterKey: 'CHÌA KHÓA THOÁT HIỂM',
+        map: 'BẢN ĐỒ GIẤY',
+        sedative: 'THUỐC AN THẦN',
         bottle: 'CHAI THỦY TINH',
         eraser: 'GIẺ LAU BẢNG',
-        flare: 'PHÁO SÁNG ĐỎ',
+        flare: 'PHÁO SÁNG',
+      },
+    },
+    inventory: {
+      title: 'TÚI ĐỒ CÁ NHÂN',
+      subtitle: 'HỒ SƠ KHÁM NGHIỆM TÂM THẦN // PHÒNG TỐI',
+      emptyState: 'TRỐNG RỖNG — HÃY TÌM KIẾM VẬT PHẨM TRONG BÓNG TỐI...',
+      closeHint: '[TAB / I] HOẶC CHẠM ĐỂ ĐÓNG',
+      closeBtn: 'ĐÓNG',
+      brainTitle: 'TRẠNG THÁI NÃO BỘ',
+      brainIntegrityLabel: 'TOÀN VẸN THẦN KINH',
+      brainStates: {
+        stable: 'ỔN ĐỊNH',
+        uneasy: 'HOANG TƯỞNG NHẸ',
+        shrinking: 'TEO NÃO CẤP',
+        critical: 'SUY SỤP TÂM THẦN',
+      },
+      brainHint: 'Tìm Thuốc An Thần hoặc đứng dưới ánh đèn ấm để phục hồi não bộ.',
+      actions: {
+        equip: 'TRANG BỊ / CẦM TRÊN TAY',
+        toggleOn: 'TRANG BỊ / BẬT ĐÈN',
+        toggleOff: 'CẦM TRÊN TAY / TẮT ĐÈN',
+        use: 'SỬ DỤNG',
+        throw: 'NÉM',
+        holdMap: 'TRANG BỊ / CẦM TRÊN TAY',
+      },
+      descriptions: {
+        flashlight: 'Đèn pin kim loại gỉ sét. Nguồn sáng duy nhất soi đường và làm dịu cơn hoảng loạn.',
+        battery: 'Pin kiềm dự phòng giúp sạc lại +65% dung lượng cho Đèn Pin Cũ.',
+        masterKey: 'Chìa khóa thép nặng mở khóa Cổng Chính sau khi bật đủ 3 Máy Phát Điện.',
+        map: 'Bản đồ vẽ tay sơ đồ 4 khu vực bệnh viện. Cần bật đèn pin để soi rõ trong đêm.',
+        sedative: 'Lọ thuốc an thần bệnh viện. Uống ngay để đảo ngược quá trình teo não (+45%).',
+        bottle: 'Chai thủy tinh rỗng. Ném xuống sàn tạo tiếng vỡ đánh lạc hướng quái vật.',
+        eraser: 'Giẻ lau bảng cũ. Ném đi để tạo âm thanh thu hút sự chú ý.',
+        flare: 'Pháo sáng đỏ khẩn cấp. Tỏa ánh sáng chói lòa xua đuổi Cá Mập Đỏ & Lươn trong 6 giây.',
       },
     },
     mobile: {
@@ -283,30 +361,37 @@ export const I18N: Record<Language, LocalizationBundle> = {
       hide: 'Đứng dậy',
     },
     prompts: {
-      checkReception: 'Lấy đèn pin trên bàn tiếp đón. Bật 3 máy phát & tìm Chìa Khóa Tổng...',
+      checkReception: 'Kiểm tra bàn tiếp đón lấy Đèn Pin & Bản Đồ. Bật 3 máy phát để thoát...',
       noFlashlight: 'Chưa có đèn pin! Hãy kiểm tra bàn tiếp đón.',
-      batteryEmptyReload: 'Hết pin! Bấm [2] hoặc mở Túi để thay pin mới.',
+      batteryEmptyReload: 'Hết pin! Mở Túi Đồ [Tab / I] hoặc bấm [2] để lắp pin mới.',
       batteryDepleted: 'Đèn pin đã cạn sạch pin...',
-      findFlashlightFirst: 'Cần tìm Đèn Pin trước!',
-      noSpareBatteries: 'Không còn pin dự phòng!',
+      findFlashlightFirst: 'Cần tìm Đèn Pin Cũ trước!',
+      noSpareBatteries: 'Không còn Pin Kiềm dự phòng!',
       flashlightFull: 'Pin đèn vẫn gần đầy.',
-      batteryReloaded: 'Đã lắp pin dự phòng!',
-      flashlightAcquired: 'Đã lấy Đèn Pin — bấm [F] bật/tắt (dùng soi Bản Đồ [M]).',
-      batteryAcquired: 'Đã nhặt Pin Dự Phòng (+1). Bấm [2] để thay.',
-      allKeysFound: 'ĐÃ TÌM THẤY CHÌA KHÓA TỔNG CỔNG CHÍNH!',
+      batteryReloaded: 'Đã lắp Pin Kiềm (+65%)!',
+      flashlightAcquired: 'Đã nhặt Đèn Pin Cũ — bấm [F] bật/tắt hoặc mở Túi [Tab / I].',
+      batteryAcquired: 'Đã nhặt Pin Kiềm (+1).',
+      allKeysFound: 'ĐÃ TÌM THẤY CHÌA KHÓA THOÁT HIỂM!',
       keyProgress: (c, t) => `MÁY PHÁT ĐIỆN HOẠT ĐỘNG (${c}/${t})`,
-      masterKeyAcquired: 'ĐÃ NHẶT CHÌA KHÓA TỔNG CỔNG CHÍNH!',
+      masterKeyAcquired: 'ĐÃ NHẶT CHÌA KHÓA THOÁT HIỂM CỔNG CHÍNH!',
+      mapAcquired: 'Đã nhặt Bản Đồ Giấy — bấm [M] hoặc mở Túi [Tab / I] để xem.',
+      needMapFirst: 'Chưa có Bản Đồ Giấy! Hãy tìm trên bàn tiếp đón.',
+      sedativeAcquired: (count) =>
+        `Đã nhặt Thuốc An Thần (x${count}). Mở Túi [Tab / I] để uống khi não bộ suy kiệt.`,
+      sedativeUsed: 'Đã uống Thuốc An Thần — cơn ảo giác dịu lại (+45% Não Bộ).',
+      noSedatives: 'Không còn Thuốc An Thần!',
+      sedativeNotNeeded: 'Trạng thái não bộ vẫn đang ổn định.',
       generatorLit: (lit, total) => `MÁY PHÁT ĐIỆN ĐÃ CHẠY (${lit}/${total})!`,
-      allGeneratorsLit: 'CẢ 3 MÁY PHÁT ĐÃ SÁNG! Hãy mang Chìa Khóa Tổng ra CỔNG CHÍNH phía Nam!',
+      allGeneratorsLit: 'CẢ 3 MÁY PHÁT ĐÃ SÁNG! Hãy mang Chìa Khóa ra CỔNG CHÍNH phía Nam!',
       gateReady: 'ĐỦ ĐIỆN & CHÌA KHÓA! Tiến về CỔNG CHÍNH phía Nam để thoát ra!',
       flareAcquired: (count) =>
-        `Đã nhặt Pháo Sáng Đỏ (x${count}). Bấm [R] hoặc [5] để ném xua Cá Mập & Lươn.`,
+        `Đã nhặt Pháo Sáng (x${count}). Bấm [R] hoặc mở Túi để ném xua Cá Mập & Lươn.`,
       flareThrown: 'Đã châm Pháo Sáng Đỏ!',
       flareRepelled: 'Ánh pháo sáng đỏ làm quái vật hoảng loạn tháo chạy!',
-      noFlares: 'Không còn Pháo Sáng Đỏ!',
+      noFlares: 'Không còn Pháo Sáng!',
       throwableAcquired: (kind) =>
         kind === 'bottle'
-          ? 'Đã nhặt Chai Thủy Tinh. Bấm [G] / Chuột Phải để ném dụ.'
+          ? 'Đã nhặt Chai Thủy Tinh. Bấm [G] / Chuột Phải hoặc mở Túi để ném.'
           : 'Đã nhặt Giẻ Lau Bảng. Bấm [G] / Chuột Phải để ném dụ.',
       noThrowables: 'Không còn chai hay giẻ để ném!',
       curfewAlert: 'LOA PA: ĐÃ ĐẾN GIỜ GIỚI NGHIÊM — CHUI NGAY VÀO XE CỨU THƯƠNG HOẶC TỦ!',
@@ -322,13 +407,15 @@ export const I18N: Record<Language, LocalizationBundle> = {
       generatorAlreadyOn: 'Máy phát điện này đã hoạt động ổn định.',
       openMainGatePrompt: 'Mở Cổng Chính Thoát Khỏi Khu Bệnh Án!',
       elevatorLocked: (remGen, hasKey = false) =>
-        `Cổng Chính Khóa · Cần ${remGen} máy phát${hasKey ? '' : ' + Chìa Khóa Tổng'}`,
+        `Cổng Chính Khóa · Cần ${remGen} máy phát${hasKey ? '' : ' + Chìa Khóa'}`,
       interactLabels: {
-        flashlight: 'Lấy Đèn Pin',
-        battery: 'Nhặt Pin Dự Phòng',
+        flashlight: 'Lấy Đèn Pin Cũ',
+        battery: 'Nhặt Pin Kiềm',
         key: 'Nhặt Chìa Khóa',
-        master_key: 'Lấy Chìa Khóa Tổng Cổng Chính',
-        flare: 'Nhặt Pháo Sáng Đỏ',
+        master_key: 'Lấy Chìa Khóa Thoát Hiểm',
+        map: 'Lấy Bản Đồ Giấy',
+        sedative: 'Nhặt Thuốc An Thần',
+        flare: 'Nhặt Pháo Sáng',
         bottle: 'Nhặt Chai Thủy Tinh',
         eraser: 'Nhặt Giẻ Lau Bảng',
       },
@@ -453,13 +540,49 @@ export const I18N: Record<Language, LocalizationBundle> = {
       rotateLandscape: 'Rotate landscape for wider view',
       emptySlot: 'EMPTY',
       itemNames: {
-        flashlight: 'FLASHLIGHT',
-        battery: 'BATTERY',
-        key: 'MASTER KEY',
-        masterKey: 'MASTER KEY',
+        flashlight: 'OLD FLASHLIGHT',
+        battery: 'ALKALINE BATTERY',
+        key: 'ESCAPE MASTER KEY',
+        masterKey: 'ESCAPE MASTER KEY',
+        map: 'PAPER MAP',
+        sedative: 'TRANQUILIZER',
         bottle: 'GLASS BOTTLE',
-        eraser: 'ERASER',
+        eraser: 'CHALK ERASER',
         flare: 'RED FLARE',
+      },
+    },
+    inventory: {
+      title: 'PERSONAL INVENTORY',
+      subtitle: 'PSYCHIATRIC EXAMINATION TABLE // DARKROOM',
+      emptyState: 'EMPTY — SEARCH FOR SUPPLIES IN THE DARK...',
+      closeHint: '[TAB / I] OR TAP TO CLOSE',
+      closeBtn: 'CLOSE',
+      brainTitle: 'BRAIN INTEGRITY',
+      brainIntegrityLabel: 'CEREBRAL STABILITY',
+      brainStates: {
+        stable: 'STABLE',
+        uneasy: 'MILD PARANOIA',
+        shrinking: 'ACUTE ATROPHY',
+        critical: 'PSYCHOTIC COLLAPSE',
+      },
+      brainHint: 'Use Tranquilizer Pills or stand near warm light pools to recover.',
+      actions: {
+        equip: 'EQUIP / HOLD',
+        toggleOn: 'EQUIP / TURN ON',
+        toggleOff: 'HOLD / TURN OFF',
+        use: 'USE',
+        throw: 'THROW',
+        holdMap: 'EQUIP / HOLD',
+      },
+      descriptions: {
+        flashlight: 'Rusted metal torch. Essential for illuminating dark corridors and calming panic.',
+        battery: 'Spare alkaline cells that restore +65% charge to your Old Flashlight.',
+        masterKey: 'Heavy compound master key required to unlock the South Main Gate.',
+        map: 'Hand-drawn 300m compound map. Turn on your flashlight to inspect details.',
+        sedative: 'Hospital tranquilizer bottle. Swallowing reverses brain atrophy (+45%).',
+        bottle: 'Empty glass bottle. Throw onto hard floors to lure monsters away.',
+        eraser: 'Old chalk eraser. Creates a soft distraction thud on impact.',
+        flare: 'Emergency crimson flare. Blinds and repels the Shark and Eel for 6 seconds.',
       },
     },
     mobile: {
@@ -473,30 +596,37 @@ export const I18N: Record<Language, LocalizationBundle> = {
       hide: 'Stand',
     },
     prompts: {
-      checkReception: 'Grab the flashlight on the desk. Power 3 generators & find the Master Key...',
+      checkReception: 'Grab the flashlight and paper map on the desk. Power 3 generators...',
       noFlashlight: 'No flashlight yet! Check the reception desk.',
-      batteryEmptyReload: 'Battery dead! Press [2] or open Bag to reload.',
+      batteryEmptyReload: 'Battery dead! Open Inventory [Tab / I] or press [2] to reload.',
       batteryDepleted: 'Flashlight battery is completely dead...',
-      findFlashlightFirst: 'Find the Flashlight first!',
-      noSpareBatteries: 'No spare batteries remaining!',
+      findFlashlightFirst: 'Find the Old Flashlight first!',
+      noSpareBatteries: 'No spare alkaline batteries remaining!',
       flashlightFull: 'Battery is nearly full.',
-      batteryReloaded: 'Loaded spare battery!',
-      flashlightAcquired: 'Flashlight acquired — [F] toggles beam (illuminates Map [M]).',
-      batteryAcquired: 'Picked up Spare Battery (+1). Press [2] to swap.',
-      allKeysFound: 'ACQUIRED THE GATE MASTER KEY!',
+      batteryReloaded: 'Loaded Alkaline Battery (+65%)!',
+      flashlightAcquired: 'Old Flashlight acquired — [F] toggles beam or open Bag [Tab / I].',
+      batteryAcquired: 'Picked up Alkaline Battery (+1).',
+      allKeysFound: 'ACQUIRED THE ESCAPE MASTER KEY!',
       keyProgress: (c, t) => `GENERATORS ONLINE (${c}/${t})`,
       masterKeyAcquired: 'ACQUIRED THE GATE MASTER KEY!',
+      mapAcquired: 'Picked up Paper Map — press [M] or open Bag [Tab / I] to inspect.',
+      needMapFirst: 'No Paper Map yet! Check the reception desk.',
+      sedativeAcquired: (count) =>
+        `Picked up Tranquilizer (x${count}). Open Bag [Tab / I] to reverse brain shrinkage.`,
+      sedativeUsed: 'Swallowed Tranquilizer — hallucinations fade (+45% Brain Integrity).',
+      noSedatives: 'No Tranquilizer bottles remaining!',
+      sedativeNotNeeded: 'Brain integrity is already stable.',
       generatorLit: (lit, total) => `GENERATOR STARTED (${lit}/${total})!`,
       allGeneratorsLit: 'ALL 3 GENERATORS ONLINE! Bring the Master Key to the South Main Gate!',
       gateReady: 'POWER & MASTER KEY READY! Head to the South Main Gate to escape!',
       flareAcquired: (count) =>
-        `Picked up Red Flare (x${count}). Press [R] or [5] to repel Shark & Eel.`,
+        `Picked up Red Flare (x${count}). Press [R] or open Bag to repel Shark & Eel.`,
       flareThrown: 'Red Emergency Flare ignited!',
       flareRepelled: 'The blinding crimson flare drove the creature back!',
       noFlares: 'No Red Flares left!',
       throwableAcquired: (kind) =>
         kind === 'bottle'
-          ? 'Picked up Glass Bottle. Press [G] / Right-Click to throw.'
+          ? 'Picked up Glass Bottle. Press [G] / Right-Click or open Bag to throw.'
           : 'Picked up Chalk Eraser. Press [G] / Right-Click to throw.',
       noThrowables: 'No distraction items to throw!',
       curfewAlert: 'PA ALERT: CURFEW IN EFFECT — HIDE IN AMBULANCE 115 OR LOCKERS NOW!',
@@ -514,10 +644,12 @@ export const I18N: Record<Language, LocalizationBundle> = {
       elevatorLocked: (remGen, hasKey = false) =>
         `Main Gate Locked · Need ${remGen} generator(s)${hasKey ? '' : ' + Master Key'}`,
       interactLabels: {
-        flashlight: 'Take Flashlight',
-        battery: 'Take Spare Battery',
+        flashlight: 'Take Old Flashlight',
+        battery: 'Take Alkaline Battery',
         key: 'Take Key',
-        master_key: 'Take Gate Master Key',
+        master_key: 'Take Escape Master Key',
+        map: 'Take Paper Map',
+        sedative: 'Take Tranquilizer Pills',
         flare: 'Take Red Flare',
         bottle: 'Take Glass Bottle',
         eraser: 'Take Chalk Eraser',

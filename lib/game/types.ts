@@ -27,6 +27,8 @@ export type WorldItemKind =
   | 'battery'
   | 'key'
   | 'master_key'
+  | 'map'
+  | 'sedative'
   | 'flare'
   | 'bottle'
   | 'eraser';
@@ -62,8 +64,10 @@ export interface OpenWorldSaveData {
   flashlightOn: boolean;
   battery: number;
   batteriesCount: number;
+  sedativesCount: number;
   flaresCount: number;
   throwablesQueue: ('bottle' | 'eraser')[];
+  hasMap: boolean;
   hasMasterKey: boolean;
   generatorsLit: [boolean, boolean, boolean];
   collectedItemIds: string[];
@@ -83,6 +87,7 @@ export interface HudSnapshot {
   flashlightOn: boolean;
   battery: number;
   batteriesCount: number;
+  sedativesCount: number;
   stamina: number;
   exhausted: boolean;
   crouching: boolean;
@@ -92,8 +97,11 @@ export interface HudSnapshot {
   totalFuses: number;
   generatorsLit: number;
   totalGenerators: number;
+  hasMap: boolean;
   hasMasterKey: boolean;
   flaresCount: number;
+  bottlesCount: number;
+  erasersCount: number;
   throwablesCount: number;
   activeThrowableKind: 'bottle' | 'eraser';
   inventoryOpen: boolean;

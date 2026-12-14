@@ -1,6 +1,7 @@
 export class BackroomsAudio {
   private ctx: AudioContext | null = null;
   private compressor: DynamicsCompressorNode | null = null;
+  private muffleFilter: BiquadFilterNode | null = null;
   private masterGain: GainNode | null = null;
   private ventGain: GainNode | null = null;
   private staticGain: GainNode | null = null;
@@ -14,6 +15,7 @@ export class BackroomsAudio {
   private noiseBuffer: AudioBuffer | null = null;
 
   private muted = false;
+  private inventoryMuffled = false;
   private started = false;
   private studioIntroPlayed = false;
   private nextMonitorBeepTime = 0;
@@ -49,10 +51,16 @@ export class BackroomsAudio {
       compressor.release.setValueAtTime(0.2, this.ctx.currentTime);
       this.compressor = compressor;
 
+      this.muffleFilter = this.ctx.createBiquadFilter();
+      this.muffleFilter.type = 'lowpass';
+      this.muffleFilter.frequency.setValueAtTime(20000, this.ctx.currentTime);
+      this.muffleFilter.Q.setValueAtTime(0.7, this.ctx.currentTime);
+
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.setValueAtTime(this.muted ? 0 : 0.88, this.ctx.currentTime);
 
-      compressor.connect(this.masterGain);
+      compressor.connect(this.muffleFilter);
+      this.muffleFilter.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
 
       this.createNoiseBuffer();
@@ -284,7 +292,23 @@ export class BackroomsAudio {
   public setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.ctx && this.masterGain) {
-      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.88, this.ctx.currentTime, 0.04);
+      const target = muted ? 0 : this.inventoryMuffled ? 0.44 : 0.88;
+      this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.04);
+    }
+  }
+
+  public setInventoryMuffled(muffled: boolean): void {
+    if (this.inventoryMuffled === muffled) return;
+    this.inventoryMuffled = muffled;
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.muffleFilter) {
+      this.muffleFilter.frequency.setTargetAtTime(muffled ? 320 : 20000, now, 0.08);
+      this.muffleFilter.Q.setTargetAtTime(muffled ? 2.4 : 0.7, now, 0.08);
+    }
+    if (this.masterGain) {
+      const target = this.muted ? 0 : muffled ? 0.44 : 0.88;
+      this.masterGain.gain.setTargetAtTime(target, now, 0.08);
     }
   }
 
@@ -2047,6 +2071,60 @@ export class BackroomsAudio {
     src.start(now, Math.random() * 0.3, 0.24);
   }
 
+  public playInventoryToggle(opening: boolean): void {
+    if (!this.ctx || !this.compressor) return;
+    const now = this.ctx.currentTime;
+
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(opening ? 760 : 540, now);
+      bp.frequency.exponentialRampToValueAtTime(opening ? 380 : 880, now + 0.16);
+      bp.Q.value = 1.6;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.11, now + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.18);
+      src.connect(bp).connect(g).connect(this.compressor);
+      src.start(now, 0, 0.2);
+    }
+  }
+
+  public playSedativeUse(): void {
+    if (!this.ctx || !this.compressor) return;
+    const now = this.ctx.currentTime;
+
+    // Soft pill bottle rattle + calming warm exhale tone
+    const calmOsc = this.ctx.createOscillator();
+    const calmGain = this.ctx.createGain();
+    calmOsc.type = 'sine';
+    calmOsc.frequency.setValueAtTime(196, now + 0.08);
+    calmOsc.frequency.exponentialRampToValueAtTime(130.8, now + 0.85);
+    calmGain.gain.setValueAtTime(0.001, now + 0.08);
+    calmGain.gain.linearRampToValueAtTime(0.18, now + 0.18);
+    calmGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.95);
+    calmOsc.connect(calmGain).connect(this.compressor);
+    calmOsc.start(now + 0.08);
+    calmOsc.stop(now + 1.0);
+
+    if (this.noiseBuffer) {
+      const exhale = this.ctx.createBufferSource();
+      exhale.buffer = this.noiseBuffer;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(920, now);
+      lp.frequency.exponentialRampToValueAtTime(320, now + 0.75);
+      const eg = this.ctx.createGain();
+      eg.gain.setValueAtTime(0.001, now);
+      eg.gain.linearRampToValueAtTime(0.09, now + 0.08);
+      eg.gain.exponentialRampToValueAtTime(0.0008, now + 0.8);
+      exhale.connect(lp).connect(eg).connect(this.compressor);
+      exhale.start(now, 0.15, 0.85);
+    }
+  }
+
   public playJumpscare(): void {
     this.playEelJumpscare();
   }
@@ -2057,6 +2135,7 @@ export class BackroomsAudio {
       this.ctx = null;
     }
     this.compressor = null;
+    this.muffleFilter = null;
     this.masterGain = null;
     this.ventGain = null;
     this.staticGain = null;

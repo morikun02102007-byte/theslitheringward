@@ -1,9 +1,9 @@
 'use client';
 
 import {
+  Backpack,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   Flame,
   Flashlight,
   Hand,
@@ -75,7 +75,6 @@ export default function MobileControls({
   const lookLastPosRef = useRef<{ x: number; y: number } | null>(null);
   const lookMouseDownRef = useRef(false);
 
-  const swipeStartYRef = useRef<number | null>(null);
   const lastCrouchTouchRef = useRef<number>(0);
 
   const [knobOffset, setKnobOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -272,34 +271,22 @@ export default function MobileControls({
         </button>
       )}
 
-      {/* Bottom Swipe-Up / Tap Handle to reveal Inventory Drawer */}
+      {/* Minimalist Top-Right Bag Icon Button for Fullscreen AAA Inventory */}
       <button
         type="button"
-        onTouchStart={(e) => {
-          e.stopPropagation();
-          const t = e.changedTouches[0];
-          if (t) swipeStartYRef.current = t.clientY;
-        }}
-        onTouchEnd={(e) => {
-          e.stopPropagation();
-          const t = e.changedTouches[0];
-          if (t && swipeStartYRef.current !== null && swipeStartYRef.current - t.clientY > 12) {
-            onOpenInventory();
-          } else {
-            onOpenInventory();
-          }
-          swipeStartYRef.current = null;
-        }}
+        onTouchStart={(e) => e.stopPropagation()}
+        onTouchMove={(e) => e.stopPropagation()}
+        onTouchEnd={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => {
           e.stopPropagation();
           onOpenInventory();
         }}
-        className="pointer-events-auto fixed bottom-1.5 left-1/2 -translate-x-1/2 min-w-[88px] min-h-[44px] flex items-center justify-center gap-1 px-3 text-[#d8f3ff]/55 hover:text-[#d8f3ff]/90 font-mono text-[10px] tracking-widest cursor-pointer"
+        className="pointer-events-auto fixed top-3 right-[116px] sm:top-5 sm:right-[128px] min-w-[44px] min-h-[44px] w-11 h-11 flex items-center justify-center bg-[#090d0c]/55 border border-[#d8f3ff]/25 active:bg-[#d8f3ff]/20 text-[#d8f3ff]/80 cursor-pointer"
         style={{ touchAction: 'manipulation' }}
-        aria-label="Open inventory drawer"
+        aria-label={t.bag}
       >
-        <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
-        <span className="whitespace-nowrap">{t.bag}</span>
+        <Backpack className="w-5 h-5" aria-hidden="true" />
       </button>
 
       {/* Screen-Edge Peek / Lean Left Zone */}
