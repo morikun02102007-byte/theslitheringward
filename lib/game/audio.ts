@@ -536,58 +536,78 @@ export class BackroomsAudio {
     this.studioIntroPlayed = true;
     const now = this.ctx.currentTime;
 
-    // 1. Deep resonant 50Hz sub-bass cinematic boom
+    // 1. Deep 42Hz sub-bass dread drone swelling through the linger beat
     const subOsc = this.ctx.createOscillator();
     const subGain = this.ctx.createGain();
     subOsc.type = 'sine';
-    subOsc.frequency.setValueAtTime(54, now);
-    subOsc.frequency.exponentialRampToValueAtTime(48, now + 0.45);
-    subOsc.frequency.exponentialRampToValueAtTime(38, now + 2.35);
+    subOsc.frequency.setValueAtTime(42, now);
+    subOsc.frequency.linearRampToValueAtTime(40.5, now + 4.4);
 
     subGain.gain.setValueAtTime(0.001, now);
-    subGain.gain.linearRampToValueAtTime(0.46, now + 0.045);
-    subGain.gain.exponentialRampToValueAtTime(0.0008, now + 2.45);
+    subGain.gain.linearRampToValueAtTime(0.38, now + 0.85);
+    subGain.gain.setValueAtTime(0.36, now + 3.1);
+    subGain.gain.exponentialRampToValueAtTime(0.0008, now + 4.65);
 
     subOsc.connect(subGain).connect(this.compressor);
     subOsc.start(now);
-    subOsc.stop(now + 2.5);
+    subOsc.stop(now + 4.7);
 
-    // Subtle 100Hz harmonic warmth so boom translates on laptop/mobile speakers
+    // 84Hz octave warmth so the 42Hz drone translates cleanly on small laptop/phone speakers
     const warmOsc = this.ctx.createOscillator();
     const warmFilter = this.ctx.createBiquadFilter();
     const warmGain = this.ctx.createGain();
     warmOsc.type = 'triangle';
-    warmOsc.frequency.setValueAtTime(104, now);
-    warmOsc.frequency.exponentialRampToValueAtTime(76, now + 1.5);
+    warmOsc.frequency.setValueAtTime(84, now);
+    warmOsc.frequency.linearRampToValueAtTime(81, now + 4.2);
     warmFilter.type = 'lowpass';
-    warmFilter.frequency.setValueAtTime(185, now);
+    warmFilter.frequency.setValueAtTime(160, now);
 
     warmGain.gain.setValueAtTime(0.001, now);
-    warmGain.gain.linearRampToValueAtTime(0.11, now + 0.05);
-    warmGain.gain.exponentialRampToValueAtTime(0.0008, now + 1.65);
+    warmGain.gain.linearRampToValueAtTime(0.095, now + 0.9);
+    warmGain.gain.exponentialRampToValueAtTime(0.0008, now + 4.4);
 
     warmOsc.connect(warmFilter).connect(warmGain).connect(this.compressor);
     warmOsc.start(now);
-    warmOsc.stop(now + 1.7);
+    warmOsc.stop(now + 4.5);
 
-    // 2. Faint cold metallic shimmer partials
-    const partials = [1140, 1728, 2590];
-    partials.forEach((freq, idx) => {
-      if (!this.ctx || !this.compressor) return;
+    // 2. Faint overhead electrical fluorescent buzz (60Hz fundamental + 120Hz/180Hz ballast harmonics)
+    const buzzGain = this.ctx.createGain();
+    buzzGain.gain.setValueAtTime(0.0005, now);
+    buzzGain.gain.linearRampToValueAtTime(0.036, now + 0.45);
+    buzzGain.gain.setValueAtTime(0.034, now + 3.2);
+    buzzGain.gain.exponentialRampToValueAtTime(0.0004, now + 4.5);
+
+    const buzzFilter = this.ctx.createBiquadFilter();
+    buzzFilter.type = 'bandpass';
+    buzzFilter.frequency.setValueAtTime(240, now);
+    buzzFilter.Q.setValueAtTime(1.4, now);
+    buzzFilter.connect(buzzGain).connect(this.compressor);
+
+    [60, 120, 180, 300].forEach((freq, idx) => {
+      if (!this.ctx) return;
       const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      osc.type = 'sine';
+      osc.type = idx % 2 === 0 ? 'sawtooth' : 'square';
       osc.frequency.setValueAtTime(freq, now);
-      osc.frequency.linearRampToValueAtTime(freq * (idx % 2 === 0 ? 0.992 : 1.006), now + 2.1);
-
-      const peak = idx === 0 ? 0.022 : idx === 1 ? 0.015 : 0.009;
-      g.gain.setValueAtTime(0.0005, now);
-      g.gain.linearRampToValueAtTime(peak, now + 0.28 + idx * 0.06);
-      g.gain.exponentialRampToValueAtTime(0.0004, now + 2.25);
-
-      osc.connect(g).connect(this.compressor);
+      const g = this.ctx.createGain();
+      g.gain.value = idx === 0 ? 0.35 : idx === 1 ? 0.4 : 0.16;
+      osc.connect(g).connect(buzzFilter);
       osc.start(now);
-      osc.stop(now + 2.3);
+      osc.stop(now + 4.6);
+    });
+
+    // Subtle fluorescent tube starter pings synced to the initial flicker
+    [0.06, 0.46, 0.72].forEach((offset, idx) => {
+      if (!this.ctx || !this.compressor) return;
+      const ping = this.ctx.createOscillator();
+      const pg = this.ctx.createGain();
+      ping.type = 'sine';
+      ping.frequency.setValueAtTime(1320 + idx * 140, now + offset);
+      pg.gain.setValueAtTime(0.0005, now + offset);
+      pg.gain.linearRampToValueAtTime(0.018, now + offset + 0.015);
+      pg.gain.exponentialRampToValueAtTime(0.0004, now + offset + 0.18);
+      ping.connect(pg).connect(this.compressor);
+      ping.start(now + offset);
+      ping.stop(now + offset + 0.2);
     });
 
     if (this.noiseBuffer) {
@@ -595,16 +615,16 @@ export class BackroomsAudio {
       air.buffer = this.noiseBuffer;
       const bp = this.ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(2400, now);
-      bp.Q.setValueAtTime(3.2, now);
+      bp.frequency.setValueAtTime(2200, now);
+      bp.Q.setValueAtTime(2.8, now);
 
       const aGain = this.ctx.createGain();
       aGain.gain.setValueAtTime(0.0005, now);
-      aGain.gain.linearRampToValueAtTime(0.022, now + 0.16);
-      aGain.gain.exponentialRampToValueAtTime(0.0004, now + 1.9);
+      aGain.gain.linearRampToValueAtTime(0.018, now + 0.35);
+      aGain.gain.exponentialRampToValueAtTime(0.0004, now + 4.2);
 
       air.connect(bp).connect(aGain).connect(this.compressor);
-      air.start(now, 0, 1.95);
+      air.start(now, 0, 4.3);
     }
   }
 

@@ -6,6 +6,7 @@ import { BackroomsEngine } from '@/lib/game/engine';
 import { HudSnapshot } from '@/lib/game/types';
 import GameOverlays from './GameOverlays';
 import MobileControls from './MobileControls';
+import OrientationLockOverlay from './OrientationLockOverlay';
 import StudioIntro from './StudioIntro';
 import VhsHud from './VhsHud';
 
@@ -63,6 +64,48 @@ export default function BackroomsGame() {
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [webglError, setWebglError] = useState<string | null>(null);
   const [showIntro, setShowIntro] = useState(true);
+  const [orientationLocked, setOrientationLocked] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const evaluateOrientation = () => {
+      const hasTouch =
+        'ontouchstart' in window ||
+        navigator.maxTouchPoints > 0 ||
+        Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+      const isMobileOrTabletUa =
+        /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const isCoarsePointer = Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+      const isMobileOrTablet =
+        isMobileOrTabletUa ||
+        isCoarsePointer ||
+        (hasTouch && Math.max(window.innerWidth, window.innerHeight) <= 1366);
+
+      const orientationType = window.screen?.orientation?.type ?? '';
+      const isPortrait =
+        window.innerHeight > window.innerWidth ||
+        (orientationType.startsWith('portrait') && window.innerHeight >= window.innerWidth);
+
+      setOrientationLocked(isMobileOrTablet && isPortrait);
+    };
+
+    evaluateOrientation();
+    window.addEventListener('resize', evaluateOrientation);
+    window.addEventListener('orientationchange', evaluateOrientation);
+    window.screen?.orientation?.addEventListener?.('change', evaluateOrientation);
+
+    return () => {
+      window.removeEventListener('resize', evaluateOrientation);
+      window.removeEventListener('orientationchange', evaluateOrientation);
+      window.screen?.orientation?.removeEventListener?.('change', evaluateOrientation);
+    };
+  }, []);
+
+  useEffect(() => {
+    engineRef.current?.setOrientationPaused(orientationLocked);
+  }, [orientationLocked]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -245,10 +288,13 @@ export default function BackroomsGame() {
       {showIntro && (
         <StudioIntro
           language={hud.language}
+          paused={orientationLocked}
           onTriggerAudio={handleIntroAudio}
           onComplete={handleIntroComplete}
         />
       )}
+
+      <OrientationLockOverlay language={hud.language} visible={orientationLocked} />
     </main>
   );
 }

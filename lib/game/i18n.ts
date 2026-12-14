@@ -4,6 +4,15 @@ export interface LocalizationBundle {
   intro: {
     presents: string;
     skipHint: string;
+    advisoryBadge: string;
+    advisoryTitle: string;
+    advisoryBody: string;
+    advisoryHeadphones: string;
+    advisorySkipHint: string;
+  };
+  orientation: {
+    title: string;
+    subtitle: string;
   };
   menu: {
     archiveTag: string;
@@ -139,6 +148,16 @@ export const I18N: Record<Language, LocalizationBundle> = {
     intro: {
       presents: 'TRÂN TRỌNG GIỚI THIỆU',
       skipHint: 'NHẤP HOẶC NHẤN SPACE ĐỂ BỎ QUA',
+      advisoryBadge: '18+',
+      advisoryTitle: 'KHUYẾN CÁO 18+ • NỘI DUNG BẠO LỰC & KINH DỊ',
+      advisoryBody:
+        'Trò chơi có chứa hình ảnh bạo lực, máu me rùng rợn, yếu tố kinh dị tâm lý nặng và âm thanh giật mình cường độ cao. Không dành cho người dưới 18 tuổi, người yếu tim hoặc nhạy cảm với ánh sáng nhấp nháy.',
+      advisoryHeadphones: 'ĐEO TAI NGHE & TẮT ĐÈN PHÒNG ĐỂ CÓ TRẢI NGHIỆM TỐT NHẤT',
+      advisorySkipHint: 'NHẤP HOẶC NHẤN SPACE ĐỂ TIẾP TỤC',
+    },
+    orientation: {
+      title: 'BẮT BUỘC XOAY NGANG MÀN HÌNH',
+      subtitle: 'Vui lòng xoay ngang thiết bị sang chế độ Landscape để tiếp tục trải nghiệm.',
     },
     menu: {
       archiveTag: 'HỒ SƠ BỆNH ÁN #1998 // QUẦN THỂ BỎ HOANG 300M',
@@ -319,6 +338,16 @@ export const I18N: Record<Language, LocalizationBundle> = {
     intro: {
       presents: 'PRESENTS',
       skipHint: 'CLICK OR PRESS SPACE TO SKIP',
+      advisoryBadge: '18+',
+      advisoryTitle: 'MATURE 18+ • EXTREME HORROR & VIOLENCE ADVISORY',
+      advisoryBody:
+        'This game contains graphic violence, disturbing gore, intense psychological horror, and high-volume sudden audio scares. Not suitable for players under 18, individuals with heart conditions, or sensitivity to flashing lights.',
+      advisoryHeadphones: 'WEAR HEADPHONES & TURN OFF ROOM LIGHTS FOR THE BEST EXPERIENCE',
+      advisorySkipHint: 'CLICK OR PRESS SPACE TO CONTINUE',
+    },
+    orientation: {
+      title: 'LANDSCAPE ORIENTATION REQUIRED',
+      subtitle: 'Please rotate your device horizontally to Landscape mode to continue.',
     },
     menu: {
       archiveTag: 'CASE FILE #1998 // 300M SEALED MEDICAL COMPOUND',

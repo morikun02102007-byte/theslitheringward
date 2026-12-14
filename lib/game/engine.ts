@@ -284,6 +284,7 @@ export class BackroomsEngine {
 
   // Touch & mobile state
   private isTouchDevice = false;
+  private orientationPaused = false;
   private touchControlsOverride: boolean | null = null;
   private touchMoveX = 0;
   private touchMoveY = 0;
@@ -2322,6 +2323,23 @@ export class BackroomsEngine {
     if (this.phase !== 'playing') return;
     this.crouching = !this.crouching;
     this.emitHud();
+  }
+
+  public setOrientationPaused(paused: boolean): void {
+    if (this.orientationPaused === paused) return;
+    this.orientationPaused = paused;
+    if (paused) {
+      this.keys.clear();
+      this.touchMoveX = 0;
+      this.touchMoveY = 0;
+      this.touchSprinting = false;
+      this.touchLeanDir = 0;
+      this.audio.updateMenuAmbience(false);
+      this.audio.updateAmbience(false, 1, 0, false, false, false, 0, 100);
+    } else {
+      // Reset clock delta so timers don't jump after returning from portrait mode
+      this.clock.getDelta();
+    }
   }
 
   public pauseGame(): void {
@@ -4652,6 +4670,10 @@ export class BackroomsEngine {
 
   private tick = (): void => {
     if (this.disposed || this.contextLost) return;
+    if (this.orientationPaused) {
+      this.clock.getDelta();
+      return;
+    }
 
     const delta = Math.min(this.clock.getDelta(), 0.08);
     this.totalRuntime += delta;
