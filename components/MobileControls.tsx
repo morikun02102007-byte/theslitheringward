@@ -4,8 +4,10 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Flame,
   Flashlight,
   Hand,
+  Map,
   Pause,
   Send,
 } from 'lucide-react';
@@ -18,17 +20,21 @@ interface MobileControlsProps {
   hasFlashlight: boolean;
   flashlightOn: boolean;
   crouching: boolean;
+  mapOpen: boolean;
   battery: number;
   leanDirection: -1 | 0 | 1;
   interactPrompt: string | null;
   throwablesCount: number;
+  flaresCount: number;
   onMove: (x: number, y: number, sprinting: boolean) => void;
   onLook: (dx: number, dy: number) => void;
   onLean: (dir: -1 | 0 | 1) => void;
   onToggleFlashlight: () => void;
   onToggleCrouch: () => void;
+  onToggleMap: () => void;
   onInteract: () => void;
   onThrow: () => void;
+  onThrowFlare: () => void;
   onOpenInventory: () => void;
   onPause: () => void;
 }
@@ -42,17 +48,21 @@ export default function MobileControls({
   hasFlashlight,
   flashlightOn,
   crouching,
+  mapOpen,
   battery,
   leanDirection,
   interactPrompt,
   throwablesCount,
+  flaresCount,
   onMove,
   onLook,
   onLean,
   onToggleFlashlight,
   onToggleCrouch,
+  onToggleMap,
   onInteract,
   onThrow,
+  onThrowFlare,
   onOpenInventory,
   onPause,
 }: MobileControlsProps) {
@@ -409,6 +419,29 @@ export default function MobileControls({
         />
       </div>
 
+      {/* Top-Right Paper Map Toggle Button */}
+      <button
+        type="button"
+        onTouchStart={(e) => e.stopPropagation()}
+        onTouchMove={(e) => e.stopPropagation()}
+        onTouchEnd={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleMap();
+        }}
+        className={`pointer-events-auto fixed top-3 right-[64px] sm:top-5 sm:right-[72px] min-w-[44px] min-h-[44px] w-11 h-11 flex items-center justify-center border transition-colors cursor-pointer ${
+          mapOpen
+            ? 'bg-amber-400/25 border-amber-300/75 text-amber-100'
+            : 'bg-[#090d0c]/55 border-[#d8f3ff]/25 active:bg-[#d8f3ff]/20 text-[#d8f3ff]/80'
+        }`}
+        style={{ touchAction: 'manipulation' }}
+        aria-label={t.map}
+        aria-pressed={mapOpen}
+      >
+        <Map className="w-5 h-5" aria-hidden="true" />
+      </button>
+
       {/* Top-Right Pause Button */}
       <button
         type="button"
@@ -424,9 +457,31 @@ export default function MobileControls({
         <Pause className="w-5 h-5" aria-hidden="true" />
       </button>
 
-      {/* Bottom-Right Secondary Action Buttons: Throw (if available) & Flashlight */}
-      {(throwablesCount > 0 || hasFlashlight) && (
+      {/* Bottom-Right Secondary Action Buttons: Flare, Throw (if available) & Flashlight */}
+      {(flaresCount > 0 || throwablesCount > 0 || hasFlashlight) && (
         <div className="fixed bottom-[24px] right-[92px] flex items-center gap-2.5 pointer-events-none">
+          {flaresCount > 0 && (
+            <button
+              type="button"
+              onTouchStart={(e) => e.stopPropagation()}
+              onTouchMove={(e) => e.stopPropagation()}
+              onTouchEnd={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onThrowFlare();
+              }}
+              className="pointer-events-auto w-14 h-14 min-w-[56px] min-h-[56px] rounded-full flex flex-col items-center justify-center gap-0.5 border border-red-400/65 bg-red-600/25 text-red-100 cursor-pointer"
+              style={{ touchAction: 'manipulation' }}
+              aria-label={t.flare}
+            >
+              <Flame className="w-4 h-4" aria-hidden="true" />
+              <span className="font-mono text-[9px] font-semibold tracking-wider whitespace-nowrap">
+                {t.flare}
+              </span>
+            </button>
+          )}
+
           {throwablesCount > 0 && (
             <button
               type="button"

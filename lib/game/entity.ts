@@ -1620,3 +1620,126 @@ export function animatePeripheralGhost(
   rig.headGroup.rotation.z = -0.22 + Math.sin(elapsed * 24) * 0.09;
 }
 
+export interface PaperMapRig {
+  root: THREE.Group;
+  sheetMat: THREE.MeshStandardMaterial;
+  dispose: () => void;
+}
+
+export function createPaperMapRig(textures: ProceduralTextureSet): PaperMapRig {
+  const root = new THREE.Group();
+  const geometries: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    geometries.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    materials.push(m);
+    return m;
+  };
+
+  // Gently curved parchment sheet so flashlight highlights creases
+  const sheetGeo = trackGeo(new THREE.PlaneGeometry(0.36, 0.36, 10, 8));
+  const posAttr = sheetGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < posAttr.count; i++) {
+    const x = posAttr.getX(i);
+    const y = posAttr.getY(i);
+    const bow = Math.cos((x / 0.18) * 1.15) * 0.022 - Math.abs(y) * 0.03;
+    posAttr.setZ(i, bow);
+  }
+  sheetGeo.computeVertexNormals();
+
+  const sheetMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: textures.paperMapTex,
+      roughness: 0.88,
+      metalness: 0.02,
+      emissive: 0x262018,
+      emissiveIntensity: 0.22,
+      side: THREE.DoubleSide,
+    })
+  );
+
+  const sheetMesh = new THREE.Mesh(sheetGeo, sheetMat);
+  root.add(sheetMesh);
+
+  // Two pale worn hands & dark sleeves gripping left/right edges
+  const skinMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: textures.corpseSkinMap,
+      color: 0xb7a79a,
+      roughness: 0.78,
+    })
+  );
+  const sleeveMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x161a1f,
+      roughness: 0.92,
+    })
+  );
+
+  const palmGeo = trackGeo(new THREE.BoxGeometry(0.055, 0.085, 0.032));
+  const thumbGeo = trackGeo(new THREE.BoxGeometry(0.024, 0.048, 0.024));
+  const sleeveGeo = trackGeo(new THREE.CylinderGeometry(0.034, 0.044, 0.22, 8));
+
+  [-1, 1].forEach((side) => {
+    const handGroup = new THREE.Group();
+    handGroup.position.set(side * 0.182, -0.055, 0.01);
+    handGroup.rotation.z = side * 0.14;
+
+    const palm = new THREE.Mesh(palmGeo, skinMat);
+    handGroup.add(palm);
+
+    const thumb = new THREE.Mesh(thumbGeo, skinMat);
+    thumb.position.set(-side * 0.025, 0.025, 0.02);
+    thumb.rotation.z = side * 0.4;
+    handGroup.add(thumb);
+
+    const sleeve = new THREE.Mesh(sleeveGeo, sleeveMat);
+    sleeve.position.set(side * 0.02, -0.14, 0.03);
+    sleeve.rotation.x = 0.32;
+    handGroup.add(sleeve);
+
+    root.add(handGroup);
+  });
+
+  root.visible = false;
+
+  return {
+    root,
+    sheetMat,
+    dispose: () => {
+      geometries.forEach((g) => g.dispose());
+      materials.forEach((m) => m.dispose());
+    },
+  };
+}
+
+export function animatePaperMapRig(
+  rig: PaperMapRig,
+  openAmount: number,
+  elapsed: number,
+  moving: boolean
+): void {
+  if (openAmount <= 0.015) {
+    rig.root.visible = false;
+    return;
+  }
+  rig.root.visible = true;
+  const swayAmp = moving ? 0.012 : 0.003;
+  const swayX = Math.sin(elapsed * (moving ? 7.5 : 1.7)) * swayAmp;
+  const swayY = Math.cos(elapsed * (moving ? 15.0 : 2.1)) * swayAmp * 0.8;
+
+  rig.root.position.set(
+    swayX,
+    THREE.MathUtils.lerp(-0.46, -0.052, openAmount) + swayY,
+    THREE.MathUtils.lerp(-0.26, -0.39, openAmount)
+  );
+  rig.root.rotation.set(
+    THREE.MathUtils.lerp(0.68, -0.22, openAmount) + Math.sin(elapsed * 2.2) * 0.018,
+    Math.sin(elapsed * 1.4) * 0.02,
+    swayX * 0.65
+  );
+}

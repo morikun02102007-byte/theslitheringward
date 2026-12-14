@@ -28,6 +28,7 @@ import { formatTimecode } from './VhsHud';
 interface GameOverlaysProps {
   hud: HudSnapshot;
   onStart: () => void;
+  onContinue: () => void;
   onResume: () => void;
   onRestart: () => void;
   onReturnMenu: () => void;
@@ -44,6 +45,7 @@ interface GameOverlaysProps {
 export default function GameOverlays({
   hud,
   onStart,
+  onContinue,
   onResume,
   onRestart,
   onReturnMenu,
@@ -183,6 +185,36 @@ export default function GameOverlays({
             )}
 
             <nav aria-label="Menu chính" className="flex flex-col items-start gap-1.5 sm:gap-2">
+              {/* 0. TIẾP TỤC / CONTINUE (if auto-save exists) */}
+              {hud.hasSavedGame && (
+                <button
+                  type="button"
+                  onMouseEnter={onUiHover}
+                  onClick={onContinue}
+                  className="group relative w-full max-w-md min-h-[52px] flex items-center justify-between gap-3 px-4 py-3 bg-[#091512]/72 hover:bg-[#0e221b]/88 border border-emerald-400/35 hover:border-emerald-300/75 text-left transition-all duration-150 cursor-pointer"
+                >
+                  <span className="flex items-center gap-3">
+                    <span className="w-2.5 group-hover:w-5 h-[2px] bg-emerald-400 transition-all duration-150" />
+                    <span className="flex flex-col">
+                      <span className="font-display text-xl sm:text-2xl font-bold tracking-[0.12em] text-emerald-100 group-hover:text-white uppercase">
+                        {t.menu.continueGame}
+                      </span>
+                      <span className="font-mono text-[10px] tracking-[0.14em] text-emerald-300/80 uppercase">
+                        {t.menu.savedProgress(
+                          hud.savedGeneratorsLit,
+                          hud.totalGenerators,
+                          formatTimecode(hud.savedElapsedSeconds)
+                        )}
+                      </span>
+                    </span>
+                  </span>
+                  <Play
+                    className="w-4 h-4 text-emerald-300/85 group-hover:text-emerald-200 group-hover:translate-x-0.5 transition-all shrink-0"
+                    aria-hidden="true"
+                  />
+                </button>
+              )}
+
               {/* 1. CHƠI MỚI / NEW GAME */}
               <button
                 type="button"
@@ -418,7 +450,8 @@ export default function GameOverlays({
               {t.pause.title}
             </h2>
             <p className="text-sm text-[#cde2e6]/75">
-              {t.pause.keysLabel}: {hud.fusesCollected} / {hud.totalFuses} ·{' '}
+              {t.pause.keysLabel}: {hud.generatorsLit} / {hud.totalGenerators} ·{' '}
+              {t.hud.itemNames.masterKey}: {hud.hasMasterKey ? '✓' : '—'} ·{' '}
               <span className={hud.difficulty === 'nightmare' ? 'text-red-400' : 'text-amber-300'}>
                 {t.menu.difficultyLabels[hud.difficulty]}
               </span>
@@ -542,7 +575,7 @@ export default function GameOverlays({
             <div>
               <div className="text-red-300/60">{t.gameover.keysCollected}</div>
               <div className="mt-1 text-base font-semibold tabular-nums text-red-100">
-                {hud.fusesCollected} / {hud.totalFuses}
+                {hud.generatorsLit} / {hud.totalGenerators} · {hud.hasMasterKey ? 'K✓' : 'K—'}
               </div>
             </div>
           </div>

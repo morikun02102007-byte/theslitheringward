@@ -1886,6 +1886,147 @@ export class BackroomsAudio {
     });
   }
 
+  public playCurfewPaBroadcast(): void {
+    if (!this.ctx || !this.compressor || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+
+    // Bandpass loudspeaker distortion bus
+    const hornBp = this.ctx.createBiquadFilter();
+    hornBp.type = 'bandpass';
+    hornBp.frequency.value = 1150;
+    hornBp.Q.value = 1.65;
+    const hornGain = this.ctx.createGain();
+    hornGain.gain.value = 0.42;
+    hornBp.connect(hornGain).connect(this.compressor);
+
+    // 1. Crackling PA relay click + static hiss
+    const staticSrc = this.ctx.createBufferSource();
+    staticSrc.buffer = this.noiseBuffer;
+    const stGain = this.ctx.createGain();
+    stGain.gain.setValueAtTime(0.24, now);
+    stGain.gain.setValueAtTime(0.14, now + 0.3);
+    stGain.gain.exponentialRampToValueAtTime(0.001, now + 4.4);
+    staticSrc.connect(stGain).connect(hornBp);
+    staticSrc.start(now, 0, 4.45);
+
+    // 2. Vintage Vietnamese 3-note chime ("Tình... tang... tính...") + echo repeat
+    const chimes = [587.33, 739.99, 880.0];
+    chimes.forEach((freq, idx) => {
+      if (!this.ctx) return;
+      const t = now + 0.14 + idx * 0.28;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.28, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.62);
+      osc.connect(g).connect(hornBp);
+      osc.start(t);
+      osc.stop(t + 0.65);
+    });
+
+    // 3. Urgent civil curfew wail siren swell across compound speakers
+    const siren = this.ctx.createOscillator();
+    const sGain = this.ctx.createGain();
+    siren.type = 'sawtooth';
+    siren.frequency.setValueAtTime(340, now + 1.05);
+    siren.frequency.linearRampToValueAtTime(640, now + 2.45);
+    siren.frequency.linearRampToValueAtTime(310, now + 4.1);
+    sGain.gain.setValueAtTime(0.001, now + 1.05);
+    sGain.gain.linearRampToValueAtTime(0.22, now + 1.85);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 4.35);
+    siren.connect(sGain).connect(hornBp);
+    siren.start(now + 1.05);
+    siren.stop(now + 4.4);
+  }
+
+  public playGeneratorStart(x: number, y: number, z: number): void {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const panner = this.createSpatialPanner(x, y, z, 2.2, 34, 1.0);
+    if (!panner) return;
+    const now = this.ctx.currentTime;
+
+    // Heavy breaker throw clunk
+    const clunk = this.ctx.createOscillator();
+    const cG = this.ctx.createGain();
+    clunk.type = 'square';
+    clunk.frequency.setValueAtTime(160, now);
+    clunk.frequency.exponentialRampToValueAtTime(48, now + 0.12);
+    cG.gain.setValueAtTime(0.32, now);
+    cG.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    clunk.connect(cG).connect(panner);
+    clunk.start(now);
+    clunk.stop(now + 0.16);
+
+    // Diesel starter chug -> steady hum
+    const engine = this.ctx.createOscillator();
+    const lp = this.ctx.createBiquadFilter();
+    const eG = this.ctx.createGain();
+    engine.type = 'sawtooth';
+    engine.frequency.setValueAtTime(36, now + 0.08);
+    engine.frequency.linearRampToValueAtTime(58, now + 0.55);
+    engine.frequency.linearRampToValueAtTime(92, now + 1.45);
+    lp.type = 'lowpass';
+    lp.frequency.value = 340;
+    eG.gain.setValueAtTime(0.01, now + 0.08);
+    eG.gain.linearRampToValueAtTime(0.34, now + 0.55);
+    eG.gain.exponentialRampToValueAtTime(0.001, now + 2.2);
+    engine.connect(lp).connect(eG).connect(panner);
+    engine.start(now + 0.08);
+    engine.stop(now + 2.25);
+  }
+
+  public playFlareIgnite(x: number, y: number, z: number): void {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const panner = this.createSpatialPanner(x, y, z, 1.5, 24, 1.1);
+    if (!panner) return;
+    const now = this.ctx.currentTime;
+
+    // Sharp striker pop
+    const strike = this.ctx.createOscillator();
+    const stG = this.ctx.createGain();
+    strike.type = 'triangle';
+    strike.frequency.setValueAtTime(720, now);
+    strike.frequency.exponentialRampToValueAtTime(180, now + 0.09);
+    stG.gain.setValueAtTime(0.28, now);
+    stG.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    strike.connect(stG).connect(panner);
+    strike.start(now);
+    strike.stop(now + 0.12);
+
+    // Sustained phosphor burn hiss
+    const hiss = this.ctx.createBufferSource();
+    hiss.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 3400;
+    bp.Q.value = 1.2;
+    const hG = this.ctx.createGain();
+    hG.gain.setValueAtTime(0.01, now);
+    hG.gain.linearRampToValueAtTime(0.26, now + 0.08);
+    hG.gain.exponentialRampToValueAtTime(0.002, now + 3.2);
+    hiss.connect(bp).connect(hG).connect(panner);
+    hiss.start(now, 0, 3.25);
+  }
+
+  public playPaperMapRustle(): void {
+    if (!this.ctx || !this.compressor || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(2100, now);
+    hp.frequency.linearRampToValueAtTime(2900, now + 0.16);
+    hp.Q.value = 1.5;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.14, now + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    src.connect(hp).connect(g).connect(this.compressor);
+    src.start(now, Math.random() * 0.3, 0.24);
+  }
+
   public playJumpscare(): void {
     this.playEelJumpscare();
   }

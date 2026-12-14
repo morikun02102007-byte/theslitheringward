@@ -3,6 +3,7 @@
 import {
   BatteryCharging,
   Eraser,
+  Flame,
   Flashlight,
   Hand,
   KeyRound,
@@ -23,13 +24,13 @@ export function formatTimecode(seconds: number): string {
 
 interface VhsHudProps {
   hud: HudSnapshot;
-  onUseSlot: (slot: 1 | 2 | 3 | 4) => void;
+  onUseSlot: (slot: 1 | 2 | 3 | 4 | 5) => void;
 }
 
 /**
  * Theatrical Zero-HUD overlay:
  * - Only a tiny center dot during play (shows a translucent hand icon when aiming at an item within 2m).
- * - Minimalist dark-glass Inventory Drawer slides up briefly on Tab / 1-4 / swipe-up and auto-hides after 2s.
+ * - Minimalist dark-glass Inventory Drawer slides up briefly on Tab / 1-5 / swipe-up and auto-hides after 2s.
  */
 export default function VhsHud({ hud, onUseSlot }: VhsHudProps) {
   const [isPortraitMobile, setIsPortraitMobile] = useState(false);
@@ -144,12 +145,12 @@ export default function VhsHud({ hud, onUseSlot }: VhsHudProps) {
                 </span>
               </button>
 
-              {/* Slot 3: Chìa Khóa Thoát Hiểm */}
+              {/* Slot 3: Máy Phát & Chìa Khóa Tổng */}
               <button
                 type="button"
                 onClick={() => onUseSlot(3)}
                 className={`min-w-[104px] sm:min-w-[130px] px-2 sm:px-2.5 py-1.5 border flex flex-col items-center gap-0.5 font-mono text-[10px] transition-colors cursor-pointer shrink-0 ${
-                  hud.fusesCollected > 0
+                  hud.hasMasterKey || hud.generatorsLit > 0
                     ? 'border-cyan-300/45 bg-cyan-400/10 text-cyan-100'
                     : 'border-[#d8f3ff]/10 bg-[#080d12]/60 text-[#d8f3ff]/40'
                 }`}
@@ -158,11 +159,11 @@ export default function VhsHud({ hud, onUseSlot }: VhsHudProps) {
                   <span className="text-[9px] text-[#88c8d8]/65">3</span>
                   <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
                   <span className="tabular-nums">
-                    {hud.fusesCollected}/{hud.totalFuses}
+                    {hud.generatorsLit}/{hud.totalGenerators} · {hud.hasMasterKey ? 'K✓' : 'K—'}
                   </span>
                 </div>
                 <span className="text-[8.5px] sm:text-[9.5px] opacity-80 whitespace-nowrap">
-                  {t.itemNames.key}
+                  {t.itemNames.masterKey}
                 </span>
               </button>
 
@@ -189,6 +190,26 @@ export default function VhsHud({ hud, onUseSlot }: VhsHudProps) {
                   {hud.activeThrowableKind === 'eraser'
                     ? t.itemNames.eraser
                     : t.itemNames.bottle}
+                </span>
+              </button>
+
+              {/* Slot 5: Pháo Sáng Đỏ */}
+              <button
+                type="button"
+                onClick={() => onUseSlot(5)}
+                className={`min-w-[82px] sm:min-w-[104px] px-2 sm:px-2.5 py-1.5 border flex flex-col items-center gap-0.5 font-mono text-[10px] transition-colors cursor-pointer shrink-0 ${
+                  hud.flaresCount > 0
+                    ? 'border-red-400/55 bg-red-500/15 text-red-100'
+                    : 'border-[#d8f3ff]/10 bg-[#080d12]/60 text-[#d8f3ff]/30'
+                }`}
+              >
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[9px] text-[#88c8d8]/65">5</span>
+                  <Flame className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="tabular-nums">x{hud.flaresCount}</span>
+                </div>
+                <span className="text-[8.5px] sm:text-[9.5px] opacity-80 whitespace-nowrap">
+                  {t.itemNames.flare}
                 </span>
               </button>
             </div>

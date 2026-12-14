@@ -1,9 +1,19 @@
 import * as THREE from 'three';
-import { HospitalPropPlacement, MirrorPlacement, WallPosterPlacement } from './maze';
+import {
+  AmbulancePlacement,
+  CHUNK_COUNT,
+  getChunkCoords,
+  HospitalPropPlacement,
+  MirrorPlacement,
+  PineTreePlacement,
+  StreetLampPlacement,
+  WallPosterPlacement,
+} from './maze';
 import { ensureAoUv1, ProceduralTextureSet } from './textures';
-import { PropCollider, WorldItemKind } from './types';
+import { GeneratorPlacement, PropCollider, WorldItemKind } from './types';
 
 export interface WorldItemInstance {
+  id: string;
   kind: WorldItemKind;
   group: THREE.Group;
   floatingPart: THREE.Group;
@@ -12,6 +22,39 @@ export interface WorldItemInstance {
   y: number;
   z: number;
   collected: boolean;
+}
+
+export interface PowerGeneratorRig {
+  index: number;
+  x: number;
+  z: number;
+  lit: boolean;
+  group: THREE.Group;
+  leverPivot: THREE.Group;
+  statusBulbMat: THREE.MeshStandardMaterial;
+  light: THREE.PointLight;
+}
+
+export interface CompoundMainGateRig {
+  group: THREE.Group;
+  signMesh: THREE.Mesh;
+  signMaterial: THREE.MeshStandardMaterial;
+  generatorLeds: THREE.Mesh[];
+  masterKeyLed: THREE.Mesh;
+  ledLockedMat: THREE.MeshStandardMaterial;
+  ledUnlockedMat: THREE.MeshStandardMaterial;
+  ledKeyGoldMat: THREE.MeshStandardMaterial;
+  exitLight: THREE.PointLight;
+  gateLeft: THREE.Mesh;
+  gateRight: THREE.Mesh;
+  dispose: () => void;
+}
+
+export interface AmbulanceHideZone {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
 }
 
 export interface ExitDoorRig {
@@ -831,6 +874,39 @@ export function createWorldItemBuilder() {
     new THREE.MeshStandardMaterial({ color: 0x33373b, roughness: 0.96, metalness: 0.0 })
   );
 
+  const flareBodyMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xb91c1c,
+      emissive: 0x7f1d1d,
+      emissiveIntensity: 0.45,
+      roughness: 0.45,
+      metalness: 0.25,
+    })
+  );
+  const flareTipMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xff3b3b,
+      emissive: 0xff2233,
+      emissiveIntensity: 1.5,
+      roughness: 0.2,
+    })
+  );
+  const masterKeyMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xb45309,
+      emissiveIntensity: 0.65,
+      roughness: 0.22,
+      metalness: 0.92,
+    })
+  );
+  const masterTagMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x991b1b,
+      roughness: 0.65,
+    })
+  );
+
   // Flashlight Geometries
   const flHandleGeo = trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 0.24, 10));
   const flHeadGeo = trackGeo(new THREE.CylinderGeometry(0.052, 0.036, 0.075, 10));
@@ -846,6 +922,11 @@ export function createWorldItemBuilder() {
   const keyRingGeo = trackGeo(new THREE.TorusGeometry(0.032, 0.008, 6, 12));
   const keyShaftGeo = trackGeo(new THREE.BoxGeometry(0.016, 0.012, 0.11));
   const keyToothGeo = trackGeo(new THREE.BoxGeometry(0.028, 0.012, 0.024));
+  const masterTagGeo = trackGeo(new THREE.BoxGeometry(0.075, 0.01, 0.12));
+
+  // Flare Geometries
+  const flareStickGeo = trackGeo(new THREE.CylinderGeometry(0.022, 0.022, 0.22, 10));
+  const flareCapGeo = trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.035, 10));
 
   // Bottle Geometries
   const botBodyGeo = trackGeo(new THREE.CylinderGeometry(0.048, 0.05, 0.2, 10));
@@ -860,7 +941,8 @@ export function createWorldItemBuilder() {
     kind: WorldItemKind,
     x: number,
     y: number,
-    z: number
+    z: number,
+    id = ''
   ): WorldItemInstance => {
     const group = new THREE.Group();
     group.position.set(x, y, z);
@@ -904,6 +986,50 @@ export function createWorldItemBuilder() {
         cap.position.set(ox, 0.086, idx * 0.015);
         floatingPart.add(cap);
       });
+    } else if (kind === 'master_key') {
+      const tag = new THREE.Mesh(masterTagGeo, masterTagMat);
+      tag.position.set(-0.04, 0.04, -0.03);
+      tag.rotation.y = -0.35;
+      floatingPart.add(tag);
+
+      const ring = new THREE.Mesh(keyRingGeo, masterKeyMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.scale.setScalar(1.35);
+      ring.position.set(0.02, 0.05, 0.02);
+      floatingPart.add(ring);
+
+      const shaft = new THREE.Mesh(keyShaftGeo, masterKeyMat);
+      shaft.scale.set(1.25, 1.25, 1.35);
+      shaft.position.set(0.09, 0.05, 0.08);
+      shaft.rotation.y = 0.65;
+      floatingPart.add(shaft);
+
+      const tooth = new THREE.Mesh(keyToothGeo, masterKeyMat);
+      tooth.scale.set(1.25, 1.25, 1.25);
+      tooth.position.set(0.13, 0.05, 0.12);
+      tooth.rotation.y = 0.65;
+      floatingPart.add(tooth);
+
+      glintLight = new THREE.PointLight(0xfacc15, 1.1, 3.5, 2);
+      glintLight.position.set(0, 0.3, 0);
+      group.add(glintLight);
+    } else if (kind === 'flare') {
+      const flBody = new THREE.Mesh(flareStickGeo, flareBodyMat);
+      flBody.rotation.z = Math.PI / 2;
+      flBody.rotation.y = 0.35;
+      flBody.position.y = 0.032;
+      flBody.castShadow = true;
+      floatingPart.add(flBody);
+
+      const flCap = new THREE.Mesh(flareCapGeo, flareTipMat);
+      flCap.rotation.z = Math.PI / 2;
+      flCap.rotation.y = 0.35;
+      flCap.position.set(0.11, 0.032, -0.04);
+      floatingPart.add(flCap);
+
+      glintLight = new THREE.PointLight(0xff3344, 0.72, 2.8, 2);
+      glintLight.position.set(0, 0.24, 0);
+      group.add(glintLight);
     } else if (kind === 'key') {
       const tape = new THREE.Mesh(tapeBoxGeo, tapeShellMat);
       tape.position.set(0, 0.018, 0);
@@ -948,7 +1074,6 @@ export function createWorldItemBuilder() {
       neck.position.y = 0.3;
       floatingPart.add(neck);
     } else {
-      // Chalkboard Eraser
       const felt = new THREE.Mesh(erFeltGeo, eraserFeltMat);
       felt.position.y = 0.014;
       felt.castShadow = true;
@@ -961,6 +1086,7 @@ export function createWorldItemBuilder() {
     }
 
     return {
+      id,
       kind,
       group,
       floatingPart,
@@ -972,7 +1098,7 @@ export function createWorldItemBuilder() {
     };
   };
 
-  const createThrowableMesh = (kind: 'bottle' | 'eraser'): THREE.Group => {
+  const createThrowableMesh = (kind: 'bottle' | 'eraser' | 'flare'): THREE.Group => {
     const g = new THREE.Group();
     if (kind === 'bottle') {
       const body = new THREE.Mesh(botBodyGeo, bottleGlassMat);
@@ -980,6 +1106,14 @@ export function createWorldItemBuilder() {
       const neck = new THREE.Mesh(botNeckGeo, bottleGlassMat);
       neck.position.y = 0.14;
       g.add(neck);
+    } else if (kind === 'flare') {
+      const stick = new THREE.Mesh(flareStickGeo, flareBodyMat);
+      stick.rotation.z = Math.PI / 2;
+      g.add(stick);
+      const tip = new THREE.Mesh(flareCapGeo, flareTipMat);
+      tip.rotation.z = Math.PI / 2;
+      tip.position.x = 0.11;
+      g.add(tip);
     } else {
       const felt = new THREE.Mesh(erFeltGeo, eraserFeltMat);
       g.add(felt);
@@ -1126,6 +1260,542 @@ export function createExitDoor(
       ledLockedMat.dispose();
       ledUnlockedMat.dispose();
       unlockedTex.dispose();
+    },
+  };
+}
+
+/**
+ * 3 Heavy Industrial Power Generators across the compound.
+ */
+export function buildPowerGenerators(
+  placements: GeneratorPlacement[],
+  textures: ProceduralTextureSet
+): {
+  rigs: PowerGeneratorRig[];
+  colliders: PropCollider[];
+  dispose: () => void;
+} {
+  const geometries: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    ensureAoUv1(g);
+    geometries.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    materials.push(m);
+    return m;
+  };
+
+  const genMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: textures.generatorMap,
+      roughness: 0.62,
+      metalness: 0.55,
+    })
+  );
+  const darkMetalMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x1e2421,
+      roughness: 0.45,
+      metalness: 0.85,
+    })
+  );
+
+  const bodyGeo = trackGeo(new THREE.BoxGeometry(1.5, 1.35, 0.95));
+  const exhaustGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.1, 1.15, 8));
+  const leverBoxGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.36, 0.12));
+  const leverArmGeo = trackGeo(new THREE.BoxGeometry(0.045, 0.34, 0.045));
+  const bulbGeo = trackGeo(new THREE.SphereGeometry(0.075, 10, 8));
+
+  const rigs: PowerGeneratorRig[] = [];
+  const colliders: PropCollider[] = [];
+
+  for (const p of placements) {
+    const group = new THREE.Group();
+    group.position.set(p.x, 0, p.z);
+
+    const body = new THREE.Mesh(bodyGeo, genMat);
+    body.position.y = 0.68;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    group.add(body);
+
+    const exhaust = new THREE.Mesh(exhaustGeo, darkMetalMat);
+    exhaust.position.set(-0.48, 1.52, -0.2);
+    exhaust.castShadow = true;
+    group.add(exhaust);
+
+    const switchBox = new THREE.Mesh(leverBoxGeo, darkMetalMat);
+    switchBox.position.set(0.35, 1.02, 0.51);
+    group.add(switchBox);
+
+    const leverPivot = new THREE.Group();
+    leverPivot.position.set(0.35, 1.02, 0.58);
+    leverPivot.rotation.x = p.lit ? -0.65 : 0.75;
+    const arm = new THREE.Mesh(leverArmGeo, darkMetalMat);
+    arm.position.y = 0.15;
+    leverPivot.add(arm);
+    group.add(leverPivot);
+
+    const statusBulbMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: p.lit ? 0x22c55e : 0xef4444,
+        emissive: p.lit ? 0x4ade80 : 0xef4444,
+        emissiveIntensity: 2.2,
+        roughness: 0.25,
+      })
+    );
+    const bulb = new THREE.Mesh(bulbGeo, statusBulbMat);
+    bulb.position.set(0.35, 1.38, 0.44);
+    group.add(bulb);
+
+    const light = new THREE.PointLight(p.lit ? 0x4ade80 : 0xef4444, p.lit ? 2.4 : 1.15, 7.5, 2);
+    light.position.set(0, 1.75, 0.65);
+    group.add(light);
+
+    rigs.push({
+      index: p.index,
+      x: p.x,
+      z: p.z,
+      lit: p.lit,
+      group,
+      leverPivot,
+      statusBulbMat,
+      light,
+    });
+
+    colliders.push(makeRotatedAABB(p.x, p.z, 0.82, 0.54, 0, 1.45, true));
+  }
+
+  return {
+    rigs,
+    colliders,
+    dispose: () => {
+      geometries.forEach((g) => g.dispose());
+      materials.forEach((m) => m.dispose());
+    },
+  };
+}
+
+/**
+ * Towering South Compound Main Gate Watchtower with 3 Generator LEDs + 1 Master Key LED.
+ */
+export function createCompoundMainGate(
+  lockedTex: THREE.CanvasTexture,
+  unlockedTex: THREE.CanvasTexture
+): CompoundMainGateRig {
+  const group = new THREE.Group();
+  const geometries: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    geometries.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    materials.push(m);
+    return m;
+  };
+
+  const concreteMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x323937, roughness: 0.88, metalness: 0.08 })
+  );
+  const ironMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x1b2123, roughness: 0.48, metalness: 0.84 })
+  );
+  const signMaterial = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: lockedTex,
+      emissiveMap: lockedTex,
+      emissive: 0xffffff,
+      emissiveIntensity: 1.65,
+      roughness: 0.3,
+    })
+  );
+  const ledLockedMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x991b1b,
+      emissive: 0xef4444,
+      emissiveIntensity: 1.7,
+    })
+  );
+  const ledUnlockedMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x22c55e,
+      emissive: 0x4ade80,
+      emissiveIntensity: 2.3,
+    })
+  );
+  const ledKeyGoldMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xeab308,
+      emissiveIntensity: 2.3,
+    })
+  );
+
+  // Twin concrete gate piers
+  const pierGeo = trackGeo(new THREE.BoxGeometry(0.95, 3.85, 0.95));
+  const pierL = new THREE.Mesh(pierGeo, concreteMat);
+  pierL.position.set(-2.9, 1.925, 0);
+  pierL.castShadow = true;
+  group.add(pierL);
+
+  const pierR = new THREE.Mesh(pierGeo, concreteMat);
+  pierR.position.set(2.9, 1.925, 0);
+  pierR.castShadow = true;
+  group.add(pierR);
+
+  // Overhead gantry beam + Gate Sign
+  const beam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6.9, 0.42, 0.55)), ironMat);
+  beam.position.set(0, 3.72, 0);
+  group.add(beam);
+
+  const signMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.3, 0.72)), signMaterial);
+  signMesh.position.set(0, 3.72, 0.29);
+  signMesh.rotation.y = 0;
+  group.add(signMesh);
+
+  // Back sign facing North (player approach side!)
+  const signFront = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.3, 0.72)), signMaterial);
+  signFront.position.set(0, 3.72, -0.29);
+  signFront.rotation.y = Math.PI;
+  group.add(signFront);
+
+  // Iron Gate Leaves (with vertical bars visual silhouette)
+  const gateLeafGeo = trackGeo(new THREE.BoxGeometry(2.42, 3.15, 0.14));
+  const gateLeft = new THREE.Mesh(gateLeafGeo, ironMat);
+  gateLeft.position.set(-1.22, 1.58, 0);
+  gateLeft.castShadow = true;
+  group.add(gateLeft);
+
+  const gateRight = new THREE.Mesh(gateLeafGeo, ironMat);
+  gateRight.position.set(1.22, 1.58, 0);
+  gateRight.castShadow = true;
+  group.add(gateRight);
+
+  // Status Box on Right Pier (3 Generator LEDs + 1 Master Key LED)
+  const panel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.82, 0.18)), ironMat);
+  panel.position.set(2.3, 1.45, 0.45);
+  group.add(panel);
+
+  const ledGeo = trackGeo(new THREE.BoxGeometry(0.08, 0.08, 0.06));
+  const generatorLeds: THREE.Mesh[] = [];
+  for (let i = 0; i < 3; i++) {
+    const led = new THREE.Mesh(ledGeo, ledLockedMat);
+    led.position.set(2.3, 1.72 - i * 0.14, 0.55);
+    group.add(led);
+    generatorLeds.push(led);
+  }
+  const masterKeyLed = new THREE.Mesh(ledGeo, ledLockedMat);
+  masterKeyLed.position.set(2.3, 1.24, 0.55);
+  group.add(masterKeyLed);
+
+  const exitLight = new THREE.PointLight(0xef4444, 3.2, 16, 1.8);
+  exitLight.position.set(0, 3.35, 1.35);
+  group.add(exitLight);
+
+  return {
+    group,
+    signMesh: signFront,
+    signMaterial,
+    generatorLeds,
+    masterKeyLed,
+    ledLockedMat,
+    ledUnlockedMat,
+    ledKeyGoldMat,
+    exitLight,
+    gateLeft,
+    gateRight,
+    dispose: () => {
+      geometries.forEach((g) => g.dispose());
+      materials.forEach((m) => m.dispose());
+      unlockedTex.dispose();
+    },
+  };
+}
+
+/**
+ * Builds outdoor compound props organized into the 6x6 50m x 50m chunk groups:
+ * - Walk-in Rusted Vietnamese Ambulances (XE CỨU THƯƠNG 115) with rear stealth hide zones
+ * - Instanced Dead Pine Trees (trunks + 3 foliage cones per chunk)
+ * - Flickering Compound Streetlamps
+ */
+export function buildOutdoorCompoundProps(
+  chunkGroups: THREE.Group[][],
+  ambulances: AmbulancePlacement[],
+  pineTrees: PineTreePlacement[],
+  streetLamps: StreetLampPlacement[],
+  textures: ProceduralTextureSet
+): {
+  collidersByChunk: PropCollider[][][];
+  ambulanceHideZones: AmbulanceHideZone[];
+  lampLights: { x: number; y: number; z: number; flickering: boolean }[];
+  dispose: () => void;
+} {
+  const geometries: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    geometries.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    materials.push(m);
+    return m;
+  };
+
+  const collidersByChunk: PropCollider[][][] = Array.from({ length: CHUNK_COUNT }, () =>
+    Array.from({ length: CHUNK_COUNT }, () => [])
+  );
+  const ambulanceHideZones: AmbulanceHideZone[] = [];
+  const lampLights: { x: number; y: number; z: number; flickering: boolean }[] = [];
+
+  // 1. Walk-in Vietnamese 115 Ambulances
+  const ambBodyMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: textures.ambulanceMap,
+      roughness: 0.68,
+      metalness: 0.35,
+    })
+  );
+  const ambDarkMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x161918, roughness: 0.85, metalness: 0.3 })
+  );
+  const tireMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x0f1111, roughness: 0.9, metalness: 0.05 })
+  );
+
+  const cabGeo = trackGeo(new THREE.BoxGeometry(2.15, 1.85, 1.55));
+  const bayFloorGeo = trackGeo(new THREE.BoxGeometry(2.18, 0.14, 3.05));
+  const bayWallSideGeo = trackGeo(new THREE.BoxGeometry(0.12, 1.75, 3.05));
+  const bayRoofGeo = trackGeo(new THREE.BoxGeometry(2.22, 0.14, 3.05));
+  const rearDoorGeo = trackGeo(new THREE.BoxGeometry(0.98, 1.68, 0.09));
+  const wheelGeo = trackGeo(new THREE.CylinderGeometry(0.36, 0.36, 0.24, 12));
+  wheelGeo.rotateZ(Math.PI / 2);
+
+  for (const amb of ambulances) {
+    const { cx, cz } = getChunkCoords(amb.x, amb.z);
+    const parent = chunkGroups[cz][cx];
+    const g = new THREE.Group();
+    g.position.set(amb.x, 0, amb.z);
+    g.rotation.y = amb.rotY;
+
+    // Front Engine/Driver Cab (-Z in local space)
+    const cab = new THREE.Mesh(cabGeo, ambBodyMat);
+    cab.position.set(0, 1.15, -1.65);
+    cab.castShadow = true;
+    g.add(cab);
+
+    // Patient Bay Floor (elevated slightly, walk-in via open rear doors at +Z)
+    const bayFloor = new THREE.Mesh(bayFloorGeo, ambDarkMat);
+    bayFloor.position.set(0, 0.28, 0.65);
+    g.add(bayFloor);
+
+    // Left & Right Patient Bay Side Walls
+    const wallL = new THREE.Mesh(bayWallSideGeo, ambBodyMat);
+    wallL.position.set(-1.04, 1.18, 0.65);
+    wallL.castShadow = true;
+    g.add(wallL);
+
+    const wallR = new THREE.Mesh(bayWallSideGeo, ambBodyMat);
+    wallR.position.set(1.04, 1.18, 0.65);
+    wallR.castShadow = true;
+    g.add(wallR);
+
+    // Roof
+    const roof = new THREE.Mesh(bayRoofGeo, ambBodyMat);
+    roof.position.set(0, 2.08, 0.65);
+    roof.castShadow = true;
+    g.add(roof);
+
+    // Swung-open Rear Double Doors at +Z (+2.18)
+    const doorL = new THREE.Mesh(rearDoorGeo, ambBodyMat);
+    doorL.position.set(-1.14, 1.15, 2.55);
+    doorL.rotation.y = -Math.PI * 0.44;
+    g.add(doorL);
+
+    const doorR = new THREE.Mesh(rearDoorGeo, ambBodyMat);
+    doorR.position.set(1.14, 1.15, 2.55);
+    doorR.rotation.y = Math.PI * 0.44;
+    g.add(doorR);
+
+    // 4 Wheels
+    [
+      [-1.08, 0.36, -1.55],
+      [1.08, 0.36, -1.55],
+      [-1.08, 0.36, 1.35],
+      [1.08, 0.36, 1.35],
+    ].forEach(([wx, wy, wz]) => {
+      const w = new THREE.Mesh(wheelGeo, tireMat);
+      w.position.set(wx, wy, wz);
+      g.add(w);
+    });
+
+    parent.add(g);
+
+    // Helper to convert local ambulance offset to world collider
+    const sin = Math.sin(amb.rotY);
+    const cos = Math.cos(amb.rotY);
+    const localToWorld = (lx: number, lz: number) => ({
+      x: amb.x + lx * cos + lz * sin,
+      z: amb.z - lx * sin + lz * cos,
+    });
+
+    // Front cab + side walls block movement, leaving rear bay center open to walk & crouch inside!
+    const cabPos = localToWorld(0, -1.65);
+    collidersByChunk[cz][cx].push(makeRotatedAABB(cabPos.x, cabPos.z, 1.1, 0.82, amb.rotY, 2.1, true));
+    const wallLPos = localToWorld(-1.04, 0.65);
+    collidersByChunk[cz][cx].push(makeRotatedAABB(wallLPos.x, wallLPos.z, 0.14, 1.52, amb.rotY, 2.1, true));
+    const wallRPos = localToWorld(1.04, 0.65);
+    collidersByChunk[cz][cx].push(makeRotatedAABB(wallRPos.x, wallRPos.z, 0.14, 1.52, amb.rotY, 2.1, true));
+
+    // Interior Hide Zone AABB (player crouching inside rear bay is concealed!)
+    const bayCenter = localToWorld(0, 0.72);
+    ambulanceHideZones.push({
+      minX: bayCenter.x - 1.35,
+      maxX: bayCenter.x + 1.35,
+      minZ: bayCenter.z - 1.35,
+      maxZ: bayCenter.z + 1.35,
+    });
+  }
+
+  // 2. Instanced Dead Pine Trees per Chunk
+  const trunkMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: textures.barkMap,
+      roughness: 0.94,
+      metalness: 0.02,
+    })
+  );
+  const foliageMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: textures.pineNeedleMap,
+      roughness: 0.9,
+      metalness: 0.02,
+    })
+  );
+  const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.34, 4.4, 7));
+  const cone1Geo = trackGeo(new THREE.ConeGeometry(1.75, 2.6, 7));
+  const cone2Geo = trackGeo(new THREE.ConeGeometry(1.35, 2.3, 7));
+  const cone3Geo = trackGeo(new THREE.ConeGeometry(0.9, 1.9, 7));
+
+  const treesByChunk: PineTreePlacement[][][] = Array.from({ length: CHUNK_COUNT }, () =>
+    Array.from({ length: CHUNK_COUNT }, () => [])
+  );
+  for (const t of pineTrees) {
+    const { cx, cz } = getChunkCoords(t.x, t.z);
+    treesByChunk[cz][cx].push(t);
+    collidersByChunk[cz][cx].push({
+      minX: t.x - 0.32 * t.scale,
+      maxX: t.x + 0.32 * t.scale,
+      minZ: t.z - 0.32 * t.scale,
+      maxZ: t.z + 0.32 * t.scale,
+      height: 4.5,
+      blocksSight: false,
+    });
+  }
+
+  const dummy = new THREE.Object3D();
+  for (let cz = 0; cz < CHUNK_COUNT; cz++) {
+    for (let cx = 0; cx < CHUNK_COUNT; cx++) {
+      const list = treesByChunk[cz][cx];
+      if (list.length === 0) continue;
+      const parent = chunkGroups[cz][cx];
+      const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, list.length);
+      const c1Inst = new THREE.InstancedMesh(cone1Geo, foliageMat, list.length);
+      const c2Inst = new THREE.InstancedMesh(cone2Geo, foliageMat, list.length);
+      const c3Inst = new THREE.InstancedMesh(cone3Geo, foliageMat, list.length);
+
+      list.forEach((tree, idx) => {
+        dummy.position.set(tree.x, 2.2 * tree.scale, tree.z);
+        dummy.rotation.set(0, tree.rotY, 0);
+        dummy.scale.setScalar(tree.scale);
+        dummy.updateMatrix();
+        trunkInst.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(tree.x, 3.6 * tree.scale, tree.z);
+        dummy.updateMatrix();
+        c1Inst.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(tree.x, 4.9 * tree.scale, tree.z);
+        dummy.updateMatrix();
+        c2Inst.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(tree.x, 6.1 * tree.scale, tree.z);
+        dummy.updateMatrix();
+        c3Inst.setMatrixAt(idx, dummy.matrix);
+      });
+
+      trunkInst.instanceMatrix.needsUpdate = true;
+      c1Inst.instanceMatrix.needsUpdate = true;
+      c2Inst.instanceMatrix.needsUpdate = true;
+      c3Inst.instanceMatrix.needsUpdate = true;
+      parent.add(trunkInst, c1Inst, c2Inst, c3Inst);
+    }
+  }
+
+  // 3. Compound Streetlamps
+  const poleMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x22282b, roughness: 0.55, metalness: 0.78 })
+  );
+  const lampBulbMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffd28a,
+      emissive: 0xffb347,
+      emissiveIntensity: 1.85,
+      roughness: 0.2,
+    })
+  );
+  const poleGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.12, 5.4, 8));
+  const armGeo = trackGeo(new THREE.BoxGeometry(0.1, 0.1, 1.35));
+  const hoodGeo = trackGeo(new THREE.BoxGeometry(0.36, 0.12, 0.52));
+
+  for (const sl of streetLamps) {
+    const { cx, cz } = getChunkCoords(sl.x, sl.z);
+    const parent = chunkGroups[cz][cx];
+    const g = new THREE.Group();
+    g.position.set(sl.x, 0, sl.z);
+    g.rotation.y = sl.rotY;
+
+    const pole = new THREE.Mesh(poleGeo, poleMat);
+    pole.position.y = 2.7;
+    g.add(pole);
+
+    const arm = new THREE.Mesh(armGeo, poleMat);
+    arm.position.set(0, 5.32, 0.55);
+    g.add(arm);
+
+    const hood = new THREE.Mesh(hoodGeo, lampBulbMat);
+    hood.position.set(0, 5.2, 1.15);
+    g.add(hood);
+
+    parent.add(g);
+    collidersByChunk[cz][cx].push({
+      minX: sl.x - 0.18,
+      maxX: sl.x + 0.18,
+      minZ: sl.z - 0.18,
+      maxZ: sl.z + 0.18,
+      height: 5.4,
+      blocksSight: false,
+    });
+
+    const bulbWorldX = sl.x + Math.sin(sl.rotY) * 1.15;
+    const bulbWorldZ = sl.z + Math.cos(sl.rotY) * 1.15;
+    lampLights.push({
+      x: bulbWorldX,
+      y: 5.05,
+      z: bulbWorldZ,
+      flickering: sl.flickering,
+    });
+  }
+
+  return {
+    collidersByChunk,
+    ambulanceHideZones,
+    lampLights,
+    dispose: () => {
+      geometries.forEach((g) => g.dispose());
+      materials.forEach((m) => m.dispose());
     },
   };
 }

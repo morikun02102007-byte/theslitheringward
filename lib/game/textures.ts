@@ -69,6 +69,20 @@ export interface ProceduralTextureSet {
   exitUnlockedMap: THREE.CanvasTexture;
   wardSignMaps: THREE.CanvasTexture[];
   wallPosterMaps: THREE.CanvasTexture[];
+
+  asphaltMap: THREE.CanvasTexture;
+  asphaltNormal: THREE.CanvasTexture;
+  asphaltRoughness: THREE.CanvasTexture;
+  soilMap: THREE.CanvasTexture;
+  soilNormal: THREE.CanvasTexture;
+  barkMap: THREE.CanvasTexture;
+  pineNeedleMap: THREE.CanvasTexture;
+  culvertWaterNormal: THREE.CanvasTexture;
+  ambulanceMap: THREE.CanvasTexture;
+  generatorMap: THREE.CanvasTexture;
+  paperMapTex: THREE.CanvasTexture;
+  paperMapCanvas: HTMLCanvasElement;
+  paperMapCtx: CanvasRenderingContext2D;
   dispose: () => void;
 }
 
@@ -2260,6 +2274,34 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     drawVietnameseHospitalNotice(maxAnisotropy, 2),
   ];
 
+  const asphalt = drawAsphaltTexture(maxAnisotropy);
+  const soil = drawCourtyardSoilTexture(maxAnisotropy);
+  const barkMap = drawPineBarkTexture(maxAnisotropy);
+  const pineNeedleMap = drawPineNeedleTexture(maxAnisotropy);
+  const culvertWaterNormal = drawCulvertWaterNormalTexture(maxAnisotropy);
+  const ambulanceMap = drawAmbulanceTexture(maxAnisotropy);
+  const generatorMap = drawGeneratorTexture(maxAnisotropy);
+
+  const paperMapCanvas = document.createElement('canvas');
+  paperMapCanvas.width = 512;
+  paperMapCanvas.height = 512;
+  const paperMapCtx = paperMapCanvas.getContext('2d')!;
+  const paperMapTex = new THREE.CanvasTexture(paperMapCanvas);
+  paperMapTex.colorSpace = THREE.SRGBColorSpace;
+  paperMapTex.anisotropy = Math.max(1, maxAnisotropy);
+  redrawCompoundPaperMap(paperMapCtx, paperMapTex, {
+    playerX: 0,
+    playerZ: -36,
+    generators: [
+      { x: 36, z: 36, lit: false },
+      { x: -124, z: 52, lit: false },
+      { x: 104, z: -88, lit: false },
+    ],
+    hasMasterKey: false,
+    curfewActive: false,
+    language: 'vi',
+  });
+
   return {
     wallMap: wall.map,
     wallNormal: wall.normal,
@@ -2329,6 +2371,20 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     exitUnlockedMap,
     wardSignMaps,
     wallPosterMaps,
+
+    asphaltMap: asphalt.map,
+    asphaltNormal: asphalt.normal,
+    asphaltRoughness: asphalt.roughness,
+    soilMap: soil.map,
+    soilNormal: soil.normal,
+    barkMap,
+    pineNeedleMap,
+    culvertWaterNormal,
+    ambulanceMap,
+    generatorMap,
+    paperMapTex,
+    paperMapCanvas,
+    paperMapCtx,
     dispose: () => {
       wall.map.dispose();
       wall.normal.dispose();
@@ -2384,6 +2440,499 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       exitUnlockedMap.dispose();
       wardSignMaps.forEach((t) => t.dispose());
       wallPosterMaps.forEach((t) => t.dispose());
+      asphalt.map.dispose();
+      asphalt.normal.dispose();
+      asphalt.roughness.dispose();
+      soil.map.dispose();
+      soil.normal.dispose();
+      barkMap.dispose();
+      pineNeedleMap.dispose();
+      culvertWaterNormal.dispose();
+      ambulanceMap.dispose();
+      generatorMap.dispose();
+      paperMapTex.dispose();
     },
   };
 }
+
+function drawAsphaltTexture(maxAnisotropy: number) {
+  const size = 256;
+  const rand = mulberry32(8111);
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const h = document.createElement('canvas');
+  h.width = size;
+  h.height = size;
+  const hCtx = h.getContext('2d')!;
+  const r = document.createElement('canvas');
+  r.width = size;
+  r.height = size;
+  const rCtx = r.getContext('2d')!;
+
+  ctx.fillStyle = '#181c20';
+  ctx.fillRect(0, 0, size, size);
+  hCtx.fillStyle = '#808080';
+  hCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#b4b4b4';
+  rCtx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 4200; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const v = 18 + Math.floor(rand() * 24);
+    ctx.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
+    ctx.fillRect(x, y, 2, 2);
+    const hv = 105 + Math.floor(rand() * 50);
+    hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
+    hCtx.fillRect(x, y, 2, 2);
+  }
+
+  // Wet puddle patches (glossy low roughness)
+  for (let i = 0; i < 5; i++) {
+    const px = rand() * size;
+    const py = rand() * size;
+    const pr = 22 + rand() * 34;
+    const g = rCtx.createRadialGradient(px, py, 2, px, py, pr);
+    g.addColorStop(0, '#181818');
+    g.addColorStop(0.75, '#424242');
+    g.addColorStop(1, 'rgba(180,180,180,0)');
+    rCtx.fillStyle = g;
+    rCtx.beginPath();
+    rCtx.arc(px, py, pr, 0, Math.PI * 2);
+    rCtx.fill();
+
+    ctx.fillStyle = 'rgba(10, 14, 18, 0.35)';
+    ctx.beginPath();
+    ctx.arc(px, py, pr * 0.85, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Cracks
+  ctx.strokeStyle = 'rgba(6,8,10,0.85)';
+  hCtx.strokeStyle = '#202020';
+  for (let k = 0; k < 6; k++) {
+    ctx.beginPath();
+    hCtx.beginPath();
+    let cx = rand() * size;
+    let cy = rand() * size;
+    ctx.moveTo(cx, cy);
+    hCtx.moveTo(cx, cy);
+    for (let s = 0; s < 5; s++) {
+      cx += (rand() - 0.5) * 38;
+      cy += (rand() - 0.5) * 38;
+      ctx.lineTo(cx, cy);
+      hCtx.lineTo(cx, cy);
+    }
+    ctx.lineWidth = 1.4;
+    hCtx.lineWidth = 2.0;
+    ctx.stroke();
+    hCtx.stroke();
+  }
+
+  const normalCanvas = heightCanvasToNormalCanvas(h, 2.2);
+  return {
+    map: configureTexture(c, 1, 1, maxAnisotropy, true),
+    normal: configureTexture(normalCanvas, 1, 1, maxAnisotropy, false),
+    roughness: configureTexture(r, 1, 1, maxAnisotropy, false),
+  };
+}
+
+function drawCourtyardSoilTexture(maxAnisotropy: number) {
+  const size = 256;
+  const rand = mulberry32(9112);
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const h = document.createElement('canvas');
+  h.width = size;
+  h.height = size;
+  const hCtx = h.getContext('2d')!;
+
+  ctx.fillStyle = '#141913';
+  ctx.fillRect(0, 0, size, size);
+  hCtx.fillStyle = '#7c7c7c';
+  hCtx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 4500; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const moss = rand() < 0.36;
+    ctx.fillStyle = moss
+      ? `rgba(${18 + Math.floor(rand() * 14)}, ${32 + Math.floor(rand() * 20)}, ${16 + Math.floor(rand() * 12)}, 0.58)`
+      : `rgba(${24 + Math.floor(rand() * 16)}, ${22 + Math.floor(rand() * 12)}, ${16 + Math.floor(rand() * 10)}, 0.55)`;
+    ctx.fillRect(x, y, 2 + rand() * 3, 2 + rand() * 3);
+    const hv = 85 + Math.floor(rand() * 70);
+    hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
+    hCtx.fillRect(x, y, 3, 3);
+  }
+
+  // Fallen pine needles
+  ctx.strokeStyle = 'rgba(42, 34, 20, 0.55)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 220; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const ang = rand() * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(ang) * 7, y + Math.sin(ang) * 7);
+    ctx.stroke();
+  }
+
+  const normalCanvas = heightCanvasToNormalCanvas(h, 2.4);
+  return {
+    map: configureTexture(c, 1, 1, maxAnisotropy, true),
+    normal: configureTexture(normalCanvas, 1, 1, maxAnisotropy, false),
+  };
+}
+
+function drawPineBarkTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const rand = mulberry32(4321);
+  ctx.fillStyle = '#1b1511';
+  ctx.fillRect(0, 0, 128, 256);
+  for (let i = 0; i < 240; i++) {
+    const x = rand() * 128;
+    const y = rand() * 256;
+    ctx.fillStyle = rand() < 0.5 ? '#0e0a08' : '#2a2119';
+    ctx.fillRect(x, y, 2 + rand() * 4, 14 + rand() * 32);
+  }
+  return configureTexture(c, 1, 2, maxAnisotropy, true);
+}
+
+function drawPineNeedleTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const rand = mulberry32(5519);
+  ctx.fillStyle = '#0c1810';
+  ctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 900; i++) {
+    const x = rand() * 128;
+    const y = rand() * 128;
+    const ang = rand() * Math.PI;
+    ctx.strokeStyle = rand() < 0.4 ? '#15291c' : '#08120c';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(ang) * 9, y + Math.sin(ang) * 9);
+    ctx.stroke();
+  }
+  return configureTexture(c, 2, 2, maxAnisotropy, true);
+}
+
+function drawCulvertWaterNormalTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 256;
+  const h = document.createElement('canvas');
+  h.width = size;
+  h.height = size;
+  const ctx = h.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x / size) * Math.PI * 2;
+      const v = (y / size) * Math.PI * 2;
+      const val =
+        128 +
+        Math.sin(u * 4 + Math.cos(v * 3)) * 22 +
+        Math.cos(v * 6 - Math.sin(u * 5)) * 18 +
+        Math.sin((u + v) * 9) * 10;
+      const idx = (y * size + x) * 4;
+      img.data[idx] = val;
+      img.data[idx + 1] = val;
+      img.data[idx + 2] = val;
+      img.data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const normalCanvas = heightCanvasToNormalCanvas(h, 2.1);
+  return configureTexture(normalCanvas, 8, 18, maxAnisotropy, false);
+}
+
+function drawAmbulanceTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const rand = mulberry32(1150);
+
+  // Grimy oxidized off-white chassis paint
+  ctx.fillStyle = '#aeb3aa';
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Red stripe band
+  ctx.fillStyle = '#7e1717';
+  ctx.fillRect(0, 122, 512, 26);
+
+  // Red medical cross
+  ctx.fillStyle = '#8b1a1a';
+  ctx.fillRect(70, 52, 18, 52);
+  ctx.fillRect(53, 69, 52, 18);
+
+  // Stencil lettering
+  ctx.fillStyle = '#701212';
+  ctx.font = 'bold 34px monospace';
+  ctx.fillText('CẤP CỨU 115', 142, 92);
+  ctx.fillStyle = '#2b302d';
+  ctx.font = 'bold 17px monospace';
+  ctx.fillText('BỆNH VIỆN BỎ HOANG • XE 04', 144, 174);
+
+  // Rust streaks & dried mud
+  for (let i = 0; i < 480; i++) {
+    const x = rand() * 512;
+    const y = rand() * 256;
+    ctx.fillStyle =
+      rand() < 0.65 ? 'rgba(54, 28, 12, 0.34)' : 'rgba(20, 22, 19, 0.25)';
+    ctx.fillRect(x, y, 2 + rand() * 8, 4 + rand() * 22);
+  }
+  return configureTexture(c, 1, 1, maxAnisotropy, true);
+}
+
+function drawGeneratorTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const rand = mulberry32(3099);
+
+  ctx.fillStyle = '#2d352e';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Cooling louvre slats
+  ctx.fillStyle = '#131714';
+  for (let y = 36; y < 140; y += 14) {
+    ctx.fillRect(24, y, 130, 7);
+  }
+
+  // Hazard stripe strip at bottom
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 212, 256, 28);
+  ctx.clip();
+  ctx.fillStyle = '#b48a16';
+  ctx.fillRect(0, 212, 256, 28);
+  ctx.fillStyle = '#151515';
+  for (let x = -40; x < 280; x += 26) {
+    ctx.beginPath();
+    ctx.moveTo(x, 212);
+    ctx.lineTo(x + 14, 212);
+    ctx.lineTo(x - 4, 240);
+    ctx.lineTo(x - 18, 240);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  ctx.fillStyle = '#d4c89b';
+  ctx.font = 'bold 16px monospace';
+  ctx.fillText('MÁY PHÁT ĐIỆN', 24, 174);
+  ctx.font = 'bold 12px monospace';
+  ctx.fillStyle = '#a4432f';
+  ctx.fillText('CAO THẾ • NGUY HIỂM', 24, 196);
+
+  for (let i = 0; i < 220; i++) {
+    ctx.fillStyle = 'rgba(18, 14, 10, 0.25)';
+    ctx.fillRect(rand() * 256, rand() * 256, 3 + rand() * 6, 3 + rand() * 12);
+  }
+
+  return configureTexture(c, 1, 1, maxAnisotropy, true);
+}
+
+export interface PaperMapDrawParams {
+  playerX: number;
+  playerZ: number;
+  generators: { x: number; z: number; lit: boolean }[];
+  hasMasterKey: boolean;
+  curfewActive: boolean;
+  language: 'vi' | 'en';
+}
+
+export function redrawCompoundPaperMap(
+  ctx: CanvasRenderingContext2D,
+  tex: THREE.CanvasTexture,
+  params: PaperMapDrawParams
+): void {
+  const W = 512;
+  const H = 512;
+  const isVi = params.language === 'vi';
+
+  // Map world [-150, +150] -> [36, 476]
+  const toMapX = (wx: number) => 36 + ((wx + 150) / 300) * 440;
+  const toMapY = (wz: number) => 36 + ((wz + 150) / 300) * 440;
+
+  // Aged stained blueprint parchment
+  ctx.fillStyle = '#c8bca0';
+  ctx.fillRect(0, 0, W, H);
+
+  const vg = ctx.createRadialGradient(W * 0.5, H * 0.5, 90, W * 0.5, H * 0.5, 310);
+  vg.addColorStop(0, 'rgba(222, 210, 182, 0.25)');
+  vg.addColorStop(1, 'rgba(72, 56, 36, 0.55)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle folded paper crease cross
+  ctx.strokeStyle = 'rgba(65, 52, 34, 0.35)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(W * 0.5, 0);
+  ctx.lineTo(W * 0.5, H);
+  ctx.moveTo(0, H * 0.5);
+  ctx.lineTo(W, H * 0.5);
+  ctx.stroke();
+
+  // Outer Perimeter Fence Box
+  ctx.strokeStyle = '#332b20';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(38, 38, 436, 436);
+
+  // Roads (faded asphalt ink paths)
+  ctx.fillStyle = 'rgba(84, 78, 66, 0.32)';
+  // North cross road & East Ambulance loop & South Gate avenue
+  ctx.fillRect(toMapX(-110), toMapY(-128), 310, 22);
+  ctx.fillRect(toMapX(70), toMapY(-128), 36, 310);
+  ctx.fillRect(toMapX(-14), toMapY(52), 28, 120);
+  ctx.fillRect(toMapX(-72), toMapY(84), 255, 22);
+
+  // Flooded Culvert & Morgue Tunnel (West)
+  ctx.fillStyle = 'rgba(42, 78, 96, 0.42)';
+  ctx.strokeStyle = '#213a47';
+  ctx.lineWidth = 2;
+  const culX = toMapX(-134);
+  const culY = toMapY(-108);
+  const culW = toMapX(-58) - culX;
+  const culH = toMapY(108) - culY;
+  ctx.fillRect(culX, culY, culW, culH);
+  ctx.strokeRect(culX, culY, culW, culH);
+
+  // Central Hospital Hub
+  ctx.fillStyle = 'rgba(138, 128, 108, 0.48)';
+  ctx.strokeStyle = '#2b241c';
+  ctx.lineWidth = 2.5;
+  const hX = toMapX(-52);
+  const hY = toMapY(-52);
+  const hS = toMapX(52) - hX;
+  ctx.fillRect(hX, hY, hS, hS);
+  ctx.strokeRect(hX, hY, hS, hS);
+
+  // Hospital interior cross corridors
+  ctx.strokeStyle = 'rgba(52, 42, 32, 0.6)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(toMapX(0), hY);
+  ctx.lineTo(toMapX(0), hY + hS);
+  ctx.moveTo(hX, toMapY(0));
+  ctx.lineTo(hX + hS, toMapY(0));
+  ctx.stroke();
+
+  // Northeast Substation Shed
+  ctx.fillStyle = 'rgba(110, 96, 72, 0.55)';
+  ctx.fillRect(toMapX(90), toMapY(-100), 34, 34);
+  ctx.strokeRect(toMapX(90), toMapY(-100), 34, 34);
+
+  // Ambulances icons
+  const ambCoords = [
+    [84, -44],
+    [88, 32],
+    [32, -100],
+    [-44, -92],
+  ];
+  ctx.fillStyle = '#7c2121';
+  for (const [ax, az] of ambCoords) {
+    ctx.fillRect(toMapX(ax) - 6, toMapY(az) - 4, 12, 8);
+  }
+
+  // Labels
+  ctx.fillStyle = '#251e16';
+  ctx.font = 'bold 14px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(isVi ? 'BỆNH VIỆN TRUNG TÂM' : 'CENTRAL HOSPITAL', toMapX(0), toMapY(-6));
+  ctx.fillText(isVi ? 'HẦM NGẬP NƯỚC' : 'FLOODED CULVERT', toMapX(-98), toMapY(-16));
+  ctx.fillText(isVi ? 'SÂN THÔNG & XE 115' : 'PINE LOT & AMBULANCES', toMapX(82), toMapY(-58));
+  ctx.fillText(isVi ? 'CỔNG CHÍNH' : 'MAIN GATE', toMapX(0), toMapY(138));
+
+  // Header Title
+  ctx.fillStyle = params.curfewActive ? '#8f1313' : '#261e15';
+  ctx.font = 'bold 16px monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText(
+    isVi ? 'SƠ ĐỒ KHU BỆNH ÁN (1998)' : 'COMPOUND FLOORPLAN (1998)',
+    44,
+    26
+  );
+
+  // Generators Markers
+  params.generators.forEach((gen, idx) => {
+    const gx = toMapX(gen.x);
+    const gy = toMapY(gen.z);
+    ctx.beginPath();
+    ctx.arc(gx, gy, 11, 0, Math.PI * 2);
+    ctx.fillStyle = gen.lit ? '#1c6b31' : '#8a1c1c';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#1b1712';
+    ctx.stroke();
+
+    ctx.fillStyle = '#f8f5ec';
+    ctx.font = 'bold 12px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(gen.lit ? '✓' : `${idx + 1}`, gx, gy + 4);
+  });
+
+  // Master Key Badge on Morgue Supervisor Office (if not yet collected)
+  if (!params.hasMasterKey) {
+    const kx = toMapX(-124);
+    const ky = toMapY(-68);
+    ctx.fillStyle = '#996515';
+    ctx.beginPath();
+    ctx.arc(kx, ky, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff5cc';
+    ctx.font = 'bold 11px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('K', kx, ky + 4);
+  }
+
+  // Main Gate Icon
+  ctx.fillStyle = params.generators.every((g) => g.lit) && params.hasMasterKey ? '#1c6b31' : '#701818';
+  ctx.fillRect(toMapX(0) - 18, toMapY(126) - 6, 36, 12);
+
+  // Faint hand-drawn Crimson Ink Circle for Player's Approximate Current Sector
+  const px = toMapX(params.playerX);
+  const py = toMapY(params.playerZ);
+  ctx.save();
+  ctx.strokeStyle = 'rgba(155, 22, 22, 0.82)';
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.ellipse(px, py, 16, 14, 0.25, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(175, 24, 24, 0.22)';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(px, py, 3.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#9b1616';
+  ctx.fill();
+  ctx.restore();
+
+  // Legend Strip along bottom margin
+  const litCount = params.generators.filter((g) => g.lit).length;
+  ctx.fillStyle = '#251e16';
+  ctx.font = 'bold 12px monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText(
+    isVi
+      ? `MÁY PHÁT: ${litCount}/3  •  CHÌA KHÓA: ${params.hasMasterKey ? 'ĐÃ CÓ' : 'CHƯA CÓ'}`
+      : `POWER: ${litCount}/3  •  MASTER KEY: ${params.hasMasterKey ? 'FOUND' : 'MISSING'}`,
+    44,
+    494
+  );
+
+  tex.needsUpdate = true;
+}
+

@@ -1,3 +1,8 @@
+export type DifficultyMode = 'normal' | 'nightmare';
+export type GraphicsQuality = 'performance' | 'balanced' | 'ultra';
+export type Language = 'vi' | 'en';
+export type ZoneId = 'hospital' | 'culvert' | 'courtyard' | 'gate';
+
 export type GamePhase =
   | 'menu'
   | 'starting'
@@ -7,17 +12,65 @@ export type GamePhase =
   | 'gameover'
   | 'escaped';
 
-export type DifficultyMode = 'normal' | 'nightmare';
-
-export type GraphicsQuality = 'performance' | 'balanced' | 'ultra';
-
-export type Language = 'vi' | 'en';
-
 export type EntityAlertState = 'patrol' | 'investigate' | 'chase';
 
-export type KillerKind = 'eel' | 'nurse' | 'shark';
+export type MonsterType = 'eel' | 'nurse' | 'shark';
+export type KillerKind = MonsterType;
 
-export type WorldItemKind = 'flashlight' | 'battery' | 'key' | 'bottle' | 'eraser';
+export interface WorldPoint {
+  x: number;
+  z: number;
+}
+
+export type WorldItemKind =
+  | 'flashlight'
+  | 'battery'
+  | 'key'
+  | 'master_key'
+  | 'flare'
+  | 'bottle'
+  | 'eraser';
+
+export interface PropCollider {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  height: number;
+  blocksSight: boolean;
+  isDoor?: boolean;
+  isSoftCover?: boolean;
+}
+
+export interface GeneratorPlacement {
+  index: number;
+  x: number;
+  z: number;
+  zone: ZoneId;
+  lit: boolean;
+}
+
+export interface OpenWorldSaveData {
+  version: 1;
+  seed: number;
+  difficulty: DifficultyMode;
+  playerX: number;
+  playerZ: number;
+  playerYaw: number;
+  playerCrouching: boolean;
+  hasFlashlight: boolean;
+  flashlightOn: boolean;
+  battery: number;
+  batteriesCount: number;
+  flaresCount: number;
+  throwablesQueue: ('bottle' | 'eraser')[];
+  hasMasterKey: boolean;
+  generatorsLit: [boolean, boolean, boolean];
+  collectedItemIds: string[];
+  elapsedSeconds: number;
+  sanity: number;
+  savedAt: number;
+}
 
 export interface HudSnapshot {
   phase: GamePhase;
@@ -37,39 +90,31 @@ export interface HudSnapshot {
   leanDirection: -1 | 0 | 1;
   fusesCollected: number;
   totalFuses: number;
+  generatorsLit: number;
+  totalGenerators: number;
+  hasMasterKey: boolean;
+  flaresCount: number;
   throwablesCount: number;
   activeThrowableKind: 'bottle' | 'eraser';
   inventoryOpen: boolean;
+  mapOpen: boolean;
+  curfewActive: boolean;
+  curfewRemaining: number;
+  currentZone: ZoneId;
+  hasSavedGame: boolean;
+  savedGeneratorsLit: number;
+  savedElapsedSeconds: number;
   interactPrompt: string | null;
   exitUnlocked: boolean;
   entityDistance: number;
   entityState: EntityAlertState;
   distortionLevel: number;
   sanity: number;
-  killedBy: KillerKind | null;
+  killedBy: MonsterType | null;
   promptMessage: string | null;
   bestTimeSeconds: number | null;
   muted: boolean;
   sensitivity: number;
   isTouchDevice: boolean;
   touchControlsActive: boolean;
-}
-
-export interface GridCoord {
-  gx: number;
-  gz: number;
-}
-
-export interface WorldPoint {
-  x: number;
-  z: number;
-}
-
-export interface PropCollider {
-  minX: number;
-  maxX: number;
-  minZ: number;
-  maxZ: number;
-  height: number;
-  blocksSight: boolean;
 }

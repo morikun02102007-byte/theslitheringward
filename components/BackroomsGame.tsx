@@ -26,10 +26,21 @@ const INITIAL_HUD: HudSnapshot = {
   hidingInCover: false,
   leanDirection: 0,
   fusesCollected: 0,
-  totalFuses: 5,
+  totalFuses: 3,
+  generatorsLit: 0,
+  totalGenerators: 3,
+  hasMasterKey: false,
+  flaresCount: 0,
   throwablesCount: 0,
   activeThrowableKind: 'bottle',
   inventoryOpen: false,
+  mapOpen: false,
+  curfewActive: false,
+  curfewRemaining: 0,
+  currentZone: 'hospital',
+  hasSavedGame: false,
+  savedGeneratorsLit: 0,
+  savedElapsedSeconds: 0,
   interactPrompt: null,
   exitUnlocked: false,
   entityDistance: 50,
@@ -117,11 +128,19 @@ export default function BackroomsGame() {
     engineRef.current?.throwDistraction();
   }, []);
 
+  const handleToggleMap = useCallback(() => {
+    engineRef.current?.toggleMap();
+  }, []);
+
+  const handleThrowFlare = useCallback(() => {
+    engineRef.current?.throwFlare();
+  }, []);
+
   const handleOpenInventory = useCallback(() => {
     engineRef.current?.openInventory(2.2);
   }, []);
 
-  const handleUseSlot = useCallback((slot: 1 | 2 | 3 | 4) => {
+  const handleUseSlot = useCallback((slot: 1 | 2 | 3 | 4 | 5) => {
     engineRef.current?.useInventorySlot(slot);
   }, []);
 
@@ -178,17 +197,21 @@ export default function BackroomsGame() {
           hasFlashlight={hud.hasFlashlight}
           flashlightOn={hud.flashlightOn}
           crouching={hud.crouching}
+          mapOpen={hud.mapOpen}
           battery={hud.battery}
           leanDirection={hud.leanDirection}
           interactPrompt={hud.interactPrompt}
           throwablesCount={hud.throwablesCount}
+          flaresCount={hud.flaresCount}
           onMove={handleTouchMove}
           onLook={handleTouchLook}
           onLean={handleTouchLean}
           onToggleFlashlight={handleToggleFlashlight}
           onToggleCrouch={handleToggleCrouch}
+          onToggleMap={handleToggleMap}
           onInteract={handleInteract}
           onThrow={handleThrow}
+          onThrowFlare={handleThrowFlare}
           onOpenInventory={handleOpenInventory}
           onPause={handlePause}
         />
@@ -197,6 +220,7 @@ export default function BackroomsGame() {
       <GameOverlays
         hud={hud}
         onStart={() => engineRef.current?.startNewGame()}
+        onContinue={() => engineRef.current?.continueSavedGame()}
         onResume={() => engineRef.current?.resumeGame()}
         onRestart={() => engineRef.current?.startNewGame()}
         onReturnMenu={() => engineRef.current?.returnToMenu()}
