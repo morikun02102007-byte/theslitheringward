@@ -54,6 +54,17 @@ export interface ProceduralTextureSet {
   nurseScrubMap: THREE.CanvasTexture;
   nurseScrubNormal: THREE.CanvasTexture;
 
+  sharkSkinMap: THREE.CanvasTexture;
+  sharkSkinNormal: THREE.CanvasTexture;
+  sharkSkinRoughness: THREE.CanvasTexture;
+
+  sharkFaceMap: THREE.CanvasTexture;
+  sharkFaceNormal: THREE.CanvasTexture;
+
+  mirrorGrimeMap: THREE.CanvasTexture;
+  reflectionSharkMap: THREE.CanvasTexture;
+  reflectionNurseMap: THREE.CanvasTexture;
+
   exitLockedMap: THREE.CanvasTexture;
   exitUnlockedMap: THREE.CanvasTexture;
   wardSignMaps: THREE.CanvasTexture[];
@@ -1883,6 +1894,336 @@ function drawNurseScrub(maxAnisotropy: number): {
   };
 }
 
+/**
+ * 512x512 Slick Blood-Crimson Shark Skin (#6b0505) with branching dark arterial veins
+ * and wet dermal denticle grain for glossy clearcoat reflections.
+ */
+function drawSharkSkin(maxAnisotropy: number): {
+  map: THREE.CanvasTexture;
+  normal: THREE.CanvasTexture;
+  roughness: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const cCanvas = document.createElement('canvas');
+  cCanvas.width = size;
+  cCanvas.height = size;
+  const ctx = cCanvas.getContext('2d')!;
+
+  const hCanvas = document.createElement('canvas');
+  hCanvas.width = size;
+  hCanvas.height = size;
+  const hCtx = hCanvas.getContext('2d')!;
+
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = size;
+  rCanvas.height = size;
+  const rCtx = rCanvas.getContext('2d')!;
+
+  const rand = mulberry32(99107);
+
+  // Base slick blood-crimson dermis (#6b0505)
+  ctx.fillStyle = '#6b0505';
+  ctx.fillRect(0, 0, size, size);
+  hCtx.fillStyle = '#848484';
+  hCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(28, 28, 28)';
+  rCtx.fillRect(0, 0, size, size);
+
+  // Deep bruised arterial mottling
+  for (let i = 0; i < 95; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 14 + rand() * 54;
+    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+    const shade = rand() > 0.38 ? '52, 2, 4' : '132, 16, 18';
+    g.addColorStop(0, `rgba(${shade}, 0.55)`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Dark branching arterial veins embossed across torso
+  for (let i = 0; i < 64; i++) {
+    let vx = rand() * size;
+    let vy = rand() * size;
+    ctx.strokeStyle = `rgba(22, 1, 2, ${0.55 + rand() * 0.35})`;
+    ctx.lineWidth = 1.6 + rand() * 2.4;
+    hCtx.strokeStyle = '#cfcfcf';
+    hCtx.lineWidth = 2.6;
+    rCtx.strokeStyle = 'rgb(14, 14, 14)';
+    rCtx.lineWidth = 3.0;
+
+    ctx.beginPath();
+    hCtx.beginPath();
+    rCtx.beginPath();
+    ctx.moveTo(vx, vy);
+    hCtx.moveTo(vx, vy);
+    rCtx.moveTo(vx, vy);
+    for (let s = 0; s < 6; s++) {
+      vx += (rand() - 0.5) * 58;
+      vy += (rand() - 0.5) * 48;
+      ctx.lineTo(vx, vy);
+      hCtx.lineTo(vx, vy);
+      rCtx.lineTo(vx, vy);
+    }
+    ctx.stroke();
+    hCtx.stroke();
+    rCtx.stroke();
+  }
+
+  // Pale blood scars & wet sheen patches
+  for (let i = 0; i < 18; i++) {
+    const sx = rand() * size;
+    const sy = rand() * size;
+    const ang = rand() * Math.PI;
+    const len = 24 + rand() * 68;
+    ctx.strokeStyle = 'rgba(178, 52, 52, 0.38)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
+    ctx.stroke();
+
+    hCtx.strokeStyle = '#484848';
+    hCtx.lineWidth = 2.4;
+    hCtx.beginPath();
+    hCtx.moveTo(sx, sy);
+    hCtx.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
+    hCtx.stroke();
+  }
+
+  addMicroGrain(hCtx, size, rand, 18);
+  const nCanvas = heightCanvasToNormalCanvas(hCanvas, 3.4);
+
+  return {
+    map: configureTexture(cCanvas, 1, 1, maxAnisotropy, true),
+    normal: configureTexture(nCanvas, 1, 1, maxAnisotropy, false),
+    roughness: configureTexture(rCanvas, 1, 1, maxAnisotropy, false),
+  };
+}
+
+/**
+ * 512x512 Pale-Red Distorted Human Face Skin grafted onto Shark neck.
+ */
+function drawSharkFace(maxAnisotropy: number): {
+  map: THREE.CanvasTexture;
+  normal: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const cCanvas = document.createElement('canvas');
+  cCanvas.width = size;
+  cCanvas.height = size;
+  const ctx = cCanvas.getContext('2d')!;
+
+  const hCanvas = document.createElement('canvas');
+  hCanvas.width = size;
+  hCanvas.height = size;
+  const hCtx = hCanvas.getContext('2d')!;
+
+  const rand = mulberry32(66713);
+
+  ctx.fillStyle = '#ba7c7a';
+  ctx.fillRect(0, 0, size, size);
+  hCtx.fillStyle = '#848484';
+  hCtx.fillRect(0, 0, size, size);
+
+  // Raw crimson flush & sunken shadows
+  for (let i = 0; i < 42; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 24 + rand() * 75;
+    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+    const col = rand() > 0.45 ? '115, 16, 18' : '212, 168, 162';
+    g.addColorStop(0, `rgba(${col}, 0.42)`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Dark capillaries & stretched flesh seams
+  for (let i = 0; i < 48; i++) {
+    let vx = rand() * size;
+    let vy = rand() * size;
+    ctx.strokeStyle = `rgba(68, 8, 10, ${0.32 + rand() * 0.28})`;
+    ctx.lineWidth = 1.3 + rand() * 1.6;
+    hCtx.strokeStyle = '#c0c0c0';
+    hCtx.lineWidth = 1.8;
+    ctx.beginPath();
+    hCtx.beginPath();
+    ctx.moveTo(vx, vy);
+    hCtx.moveTo(vx, vy);
+    for (let s = 0; s < 4; s++) {
+      vx += (rand() - 0.5) * 42;
+      vy += (rand() - 0.5) * 42;
+      ctx.lineTo(vx, vy);
+      hCtx.lineTo(vx, vy);
+    }
+    ctx.stroke();
+    hCtx.stroke();
+  }
+
+  addMicroGrain(hCtx, size, rand, 14);
+  const nCanvas = heightCanvasToNormalCanvas(hCanvas, 2.4);
+
+  return {
+    map: configureTexture(cCanvas, 1, 1, maxAnisotropy, true),
+    normal: configureTexture(nCanvas, 1, 1, maxAnisotropy, false),
+  };
+}
+
+/**
+ * 512x512 Grimy, Cracked Hospital Mirror & Dark Observation Glass Texture.
+ */
+function drawMirrorGrime(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const rand = mulberry32(41414);
+
+  const grad = ctx.createLinearGradient(0, 0, 0, size);
+  grad.addColorStop(0, '#142024');
+  grad.addColorStop(0.5, '#1e2c30');
+  grad.addColorStop(1, '#0d1417');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Grime smudges & water streaks
+  for (let i = 0; i < 48; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 20 + rand() * 68;
+    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+    g.addColorStop(0, `rgba(90, 102, 96, ${0.14 + rand() * 0.16})`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Hairline glass cracks from top-right corner
+  ctx.strokeStyle = 'rgba(205, 228, 232, 0.35)';
+  ctx.lineWidth = 1.4;
+  for (let c = 0; c < 6; c++) {
+    let cx = size * 0.85;
+    let cy = size * 0.15;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    for (let s = 0; s < 5; s++) {
+      cx -= 18 + rand() * 48;
+      cy += (rand() - 0.25) * 60;
+      ctx.lineTo(cx, cy);
+    }
+    ctx.stroke();
+  }
+
+  return configureTexture(canvas, 1, 1, maxAnisotropy, true);
+}
+
+/**
+ * 512x512 Eerie Ghostly Reflection Decal for Mirror / Window Scares.
+ */
+function drawReflectionScare(kind: 'shark' | 'nurse', maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.clearRect(0, 0, size, size);
+
+  // Dark silhouette shoulders/torso emerging from behind mirror frame
+  const bgGrad = ctx.createRadialGradient(size * 0.5, size * 0.45, 20, size * 0.5, size * 0.52, 230);
+  bgGrad.addColorStop(0, kind === 'shark' ? 'rgba(95, 8, 12, 0.88)' : 'rgba(24, 30, 32, 0.92)');
+  bgGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, size, size);
+
+  ctx.fillStyle = kind === 'shark' ? '#4a0608' : '#14191a';
+  ctx.beginPath();
+  ctx.ellipse(size * 0.5, size * 0.86, 155, 130, 0, Math.PI, Math.PI * 2);
+  ctx.fill();
+
+  // Head silhouette
+  ctx.fillStyle = kind === 'shark' ? '#a85a5a' : '#b7c2bc';
+  ctx.beginPath();
+  ctx.ellipse(size * 0.5, size * 0.42, 68, 88, kind === 'nurse' ? 0.18 : 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (kind === 'shark') {
+    // Wide unblinking white-crimson eyes + tiny pinpoint pupils + jagged shark grin
+    [-1, 1].forEach((side) => {
+      const ex = size * 0.5 + side * 26;
+      const ey = size * 0.38;
+      ctx.fillStyle = '#fff0f0';
+      ctx.beginPath();
+      ctx.ellipse(ex, ey, 14, 17, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#090000';
+      ctx.beginPath();
+      ctx.arc(ex, ey, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Lipless grinning jaw full of razor-sharp shark teeth
+    ctx.fillStyle = '#200002';
+    ctx.beginPath();
+    ctx.ellipse(size * 0.5, size * 0.49, 46, 22, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#f2ebeb';
+    for (let i = -5; i <= 5; i++) {
+      const tx = size * 0.5 + i * 7.8;
+      // Top teeth
+      ctx.beginPath();
+      ctx.moveTo(tx - 3.5, size * 0.472);
+      ctx.lineTo(tx + 3.5, size * 0.472);
+      ctx.lineTo(tx, size * 0.494);
+      ctx.fill();
+      // Bottom teeth
+      ctx.beginPath();
+      ctx.moveTo(tx - 3.5, size * 0.508);
+      ctx.lineTo(tx + 3.5, size * 0.508);
+      ctx.lineTo(tx, size * 0.488);
+      ctx.fill();
+    }
+  } else {
+    // Nurse: tilted bandage face, glowing pale slits, bloody mouth smear, crooked cap
+    ctx.save();
+    ctx.translate(size * 0.5, size * 0.42);
+    ctx.rotate(0.18);
+    ctx.fillStyle = '#f2f5f3';
+    ctx.fillRect(-38, -108, 76, 30);
+    ctx.fillStyle = '#6c0d10';
+    ctx.fillRect(-10, -103, 20, 6);
+    ctx.fillRect(-3, -108, 6, 16);
+
+    ctx.fillStyle = '#090c0c';
+    ctx.beginPath();
+    ctx.arc(-22, -12, 10, 0, Math.PI * 2);
+    ctx.arc(22, -12, 10, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#d9fff8';
+    ctx.beginPath();
+    ctx.arc(-22, -12, 3, 0, Math.PI * 2);
+    ctx.arc(22, -12, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#52090c';
+    ctx.fillRect(-26, 24, 52, 18);
+    ctx.restore();
+  }
+
+  return configureTexture(canvas, 1, 1, maxAnisotropy, true);
+}
+
 export function createProceduralTextures(maxAnisotropy: number): ProceduralTextureSet {
   const wall = drawHospitalWall(maxAnisotropy);
   const floor = drawLinoleumFloor(maxAnisotropy);
@@ -1899,6 +2240,11 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   const corpseSkin = drawCorpseSkin(maxAnisotropy);
   const nurseBandage = drawNurseBandage(maxAnisotropy);
   const nurseScrub = drawNurseScrub(maxAnisotropy);
+  const sharkSkin = drawSharkSkin(maxAnisotropy);
+  const sharkFace = drawSharkFace(maxAnisotropy);
+  const mirrorGrimeMap = drawMirrorGrime(maxAnisotropy);
+  const reflectionSharkMap = drawReflectionScare('shark', maxAnisotropy);
+  const reflectionNurseMap = drawReflectionScare('nurse', maxAnisotropy);
   const exitLockedMap = drawExitSign(maxAnisotropy, false);
   const exitUnlockedMap = drawExitSign(maxAnisotropy, true);
   const wardSignMaps = [
@@ -1968,6 +2314,17 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     nurseScrubMap: nurseScrub.map,
     nurseScrubNormal: nurseScrub.normal,
 
+    sharkSkinMap: sharkSkin.map,
+    sharkSkinNormal: sharkSkin.normal,
+    sharkSkinRoughness: sharkSkin.roughness,
+
+    sharkFaceMap: sharkFace.map,
+    sharkFaceNormal: sharkFace.normal,
+
+    mirrorGrimeMap,
+    reflectionSharkMap,
+    reflectionNurseMap,
+
     exitLockedMap,
     exitUnlockedMap,
     wardSignMaps,
@@ -2015,6 +2372,14 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       nurseBandage.ao.dispose();
       nurseScrub.map.dispose();
       nurseScrub.normal.dispose();
+      sharkSkin.map.dispose();
+      sharkSkin.normal.dispose();
+      sharkSkin.roughness.dispose();
+      sharkFace.map.dispose();
+      sharkFace.normal.dispose();
+      mirrorGrimeMap.dispose();
+      reflectionSharkMap.dispose();
+      reflectionNurseMap.dispose();
       exitLockedMap.dispose();
       exitUnlockedMap.dispose();
       wardSignMaps.forEach((t) => t.dispose());

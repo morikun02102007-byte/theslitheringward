@@ -524,7 +524,11 @@ export default function GameOverlays({
               {t.gameover.title}
             </h2>
             <p className="text-sm text-red-200/75">
-              {hud.killedBy === 'eel' ? t.gameover.killedByEel : t.gameover.killedByNurse}
+              {hud.killedBy === 'eel'
+                ? t.gameover.killedByEel
+                : hud.killedBy === 'shark'
+                  ? t.gameover.killedByShark
+                  : t.gameover.killedByNurse}
             </p>
           </div>
 

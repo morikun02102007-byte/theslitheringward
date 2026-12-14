@@ -15,7 +15,7 @@ export type Language = 'vi' | 'en';
 
 export type EntityAlertState = 'patrol' | 'investigate' | 'chase';
 
-export type KillerKind = 'eel' | 'nurse';
+export type KillerKind = 'eel' | 'nurse' | 'shark';
 
 export type WorldItemKind = 'flashlight' | 'battery' | 'key' | 'bottle' | 'eraser';
 

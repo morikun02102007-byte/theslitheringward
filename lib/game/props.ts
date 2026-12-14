@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HospitalPropPlacement, WallPosterPlacement } from './maze';
+import { HospitalPropPlacement, MirrorPlacement, WallPosterPlacement } from './maze';
 import { ensureAoUv1, ProceduralTextureSet } from './textures';
 import { PropCollider, WorldItemKind } from './types';
 
@@ -43,11 +43,44 @@ export interface ChairInstance {
   z: number;
 }
 
+export interface DynamicObstacle {
+  group: THREE.Group;
+  kind: 'wheelchair' | 'iv_stand' | 'chair';
+  x: number;
+  z: number;
+  baseX: number;
+  baseZ: number;
+  rotY: number;
+  vx: number;
+  vz: number;
+  vRot: number;
+  tiltX: number;
+  tiltZ: number;
+  knocked: boolean;
+  colliderIdx: number;
+}
+
+export interface MirrorInstance {
+  group: THREE.Group;
+  reflectionMesh: THREE.Mesh;
+  reflectionMat: THREE.MeshBasicMaterial;
+  kind: 'shark' | 'nurse';
+  x: number;
+  y: number;
+  z: number;
+  nx: number;
+  nz: number;
+  flashTimer: number;
+  cooldownUntil: number;
+}
+
 export interface HospitalPropsResult {
   group: THREE.Group;
   colliders: PropCollider[];
   lockers: LockerInstance[];
   chairs: ChairInstance[];
+  obstacles: DynamicObstacle[];
+  mirrors: MirrorInstance[];
   dispose: () => void;
 }
 
@@ -83,12 +116,15 @@ export function buildHospitalProps(
   placements: HospitalPropPlacement[],
   signs: { x: number; z: number; rotationY: number; signIndex: number }[],
   textures: ProceduralTextureSet,
-  posters: WallPosterPlacement[] = []
+  posters: WallPosterPlacement[] = [],
+  mirrorPlacements: MirrorPlacement[] = []
 ): HospitalPropsResult {
   const group = new THREE.Group();
   const colliders: PropCollider[] = [];
   const lockers: LockerInstance[] = [];
   const chairs: ChairInstance[] = [];
+  const obstacles: DynamicObstacle[] = [];
+  const mirrors: MirrorInstance[] = [];
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
 
@@ -377,9 +413,24 @@ export function buildHospitalProps(
       wheelR.rotation.y = Math.PI / 2;
       wheelR.position.set(0.31, -0.04, -0.05);
       wheelR.castShadow = true;
-      wcRig.add(wheelR);
-
+      const cIdx = colliders.length;
       colliders.push(makeRotatedAABB(p.x, p.z, 0.44, 0.44, p.rotationY, 0.68, false));
+      obstacles.push({
+        group: obj,
+        kind: 'wheelchair',
+        x: p.x,
+        z: p.z,
+        baseX: p.x,
+        baseZ: p.z,
+        rotY: p.rotationY,
+        vx: 0,
+        vz: 0,
+        vRot: 0,
+        tiltX: 0,
+        tiltZ: 0,
+        knocked: false,
+        colliderIdx: cIdx,
+      });
     } else if (p.kind === 'iv_stand') {
       const base = new THREE.Mesh(ivBaseGeo, chromeMat);
       base.position.set(0, 0.03, 0);
@@ -398,9 +449,24 @@ export function buildHospitalProps(
 
       const bag = new THREE.Mesh(ivBagGeo, salineBagMat);
       bag.position.set(0.12, 1.78, 0);
-      obj.add(bag);
-
+      const cIdx = colliders.length;
       colliders.push(makeRotatedAABB(p.x, p.z, 0.24, 0.24, 0, 1.98, false));
+      obstacles.push({
+        group: obj,
+        kind: 'iv_stand',
+        x: p.x,
+        z: p.z,
+        baseX: p.x,
+        baseZ: p.z,
+        rotY: p.rotationY,
+        vx: 0,
+        vz: 0,
+        vRot: 0,
+        tiltX: 0,
+        tiltZ: 0,
+        knocked: false,
+        colliderIdx: cIdx,
+      });
     } else if (p.kind === 'curtain') {
       const rod = new THREE.Mesh(curtainRodGeo, chromeMat);
       rod.rotation.z = Math.PI / 2;
@@ -517,6 +583,23 @@ export function buildHospitalProps(
         x: p.x,
         z: p.z,
       });
+
+      obstacles.push({
+        group: obj,
+        kind: 'chair',
+        x: p.x,
+        z: p.z,
+        baseX: p.x,
+        baseZ: p.z,
+        rotY: p.rotationY,
+        vx: 0,
+        vz: 0,
+        vRot: 0,
+        tiltX: 0,
+        tiltZ: 0,
+        knocked: false,
+        colliderIdx: -1,
+      });
     }
 
     group.add(obj);
@@ -587,11 +670,75 @@ export function buildHospitalProps(
     }
   }
 
+  // Dirty Cracked Hospital Wall Mirrors / Dark Observation Glass (for reflection scares)
+  if (mirrorPlacements.length > 0) {
+    const mirrorFrameGeo = trackGeo(new THREE.BoxGeometry(1.06, 1.38, 0.04));
+    const mirrorGlassGeo = trackGeo(new THREE.PlaneGeometry(0.96, 1.28));
+    const reflectionGeo = trackGeo(new THREE.PlaneGeometry(0.9, 1.22));
+    const mirrorGlassMat = trackMat(
+      new THREE.MeshPhysicalMaterial({
+        map: textures.mirrorGrimeMap,
+        color: 0x6f7f88,
+        roughness: 0.08,
+        metalness: 0.9,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.06,
+      })
+    );
+
+    for (const mp of mirrorPlacements) {
+      const mGrp = new THREE.Group();
+      mGrp.position.set(mp.x, 1.56, mp.z);
+      mGrp.rotation.y = mp.rotationY;
+
+      const frame = new THREE.Mesh(mirrorFrameGeo, rustFrameMat);
+      mGrp.add(frame);
+
+      const glass = new THREE.Mesh(mirrorGlassGeo, mirrorGlassMat);
+      glass.position.z = 0.022;
+      mGrp.add(glass);
+
+      const reflectionMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          map: mp.kind === 'shark' ? textures.reflectionSharkMap : textures.reflectionNurseMap,
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+        })
+      ) as THREE.MeshBasicMaterial;
+
+      const reflectionMesh = new THREE.Mesh(reflectionGeo, reflectionMat);
+      reflectionMesh.position.z = 0.028;
+      reflectionMesh.visible = false;
+      mGrp.add(reflectionMesh);
+
+      group.add(mGrp);
+
+      mirrors.push({
+        group: mGrp,
+        reflectionMesh,
+        reflectionMat,
+        kind: mp.kind,
+        x: mp.x,
+        y: 1.56,
+        z: mp.z,
+        nx: mp.nx,
+        nz: mp.nz,
+        flashTimer: 0,
+        cooldownUntil: 0,
+      });
+    }
+  }
+
   return {
     group,
     colliders,
     lockers,
     chairs,
+    obstacles,
+    mirrors,
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());

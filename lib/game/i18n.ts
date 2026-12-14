@@ -58,6 +58,7 @@ export interface UiDictionary {
     title: string;
     killedByEel: string;
     killedByNurse: string;
+    killedByShark: string;
     survivalTime: string;
     keysCollected: string;
     retry: string;
@@ -203,6 +204,8 @@ export const I18N: Record<Language, UiDictionary> = {
         'Con Lươn Khổng Lồ Đầu Người đã quấn chặt lấy bạn và kéo vào bóng tối hành lang.',
       killedByNurse:
         'Y Tá Biến Dạng đã kết liễu bạn bằng chiếc cưa xương phẫu thuật trước khi bạn kịp trốn thoát.',
+      killedByShark:
+        'Cá Mập Trắng Đầu Người Đỏ Thẫm đã trồi lên từ mặt sàn ướt và xé xác bạn trong chớp mắt.',
       survivalTime: 'THỜI GIAN SỐNG SÓT',
       keysCollected: 'CHÌA KHÓA ĐÃ TÌM',
       retry: 'CHƠI LẠI',
@@ -351,6 +354,8 @@ export const I18N: Record<Language, UiDictionary> = {
         'The Leviathan Eel coiled around you and dragged you into the dark corridor.',
       killedByNurse:
         'The Twisted Nurse silenced you with her surgical bone-saw before you could escape.',
+      killedByShark:
+        'The Crimson Human-Headed Shark erupted through the wet floor and clamped its jaws shut.',
       survivalTime: 'SURVIVAL TIME',
       keysCollected: 'KEYS COLLECTED',
       retry: 'TRY AGAIN',

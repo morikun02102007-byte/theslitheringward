@@ -59,6 +59,31 @@ export interface JumpscareGrabHandsRig {
   dispose: () => void;
 }
 
+export interface CrimsonSharkRig {
+  root: THREE.Group;
+  bodyPivot: THREE.Group;
+  headGroup: THREE.Group;
+  jawPivot: THREE.Group;
+  tailMid: THREE.Group;
+  tailEnd: THREE.Group;
+  dorsalFin: THREE.Mesh;
+  rippleRingA: THREE.Mesh;
+  rippleRingB: THREE.Mesh;
+  rippleMatA: THREE.MeshBasicMaterial;
+  rippleMatB: THREE.MeshBasicMaterial;
+  pupilMaterial: THREE.MeshBasicMaterial;
+  dispose: () => void;
+}
+
+export interface PeripheralGhostRig {
+  root: THREE.Group;
+  headGroup: THREE.Group;
+  torsoMat: THREE.MeshStandardMaterial;
+  faceMat: THREE.MeshStandardMaterial;
+  eyeMat: THREE.MeshBasicMaterial;
+  dispose: () => void;
+}
+
 /**
  * Monster 1: Massive "Leviathan" Human-Headed Eel (~8.8m long, ~1.85m ceiling-grazing girth).
  * Features 18 undulating slimy segments, translucent dorsal fin, tilted bloated corpse head,
@@ -386,11 +411,29 @@ export function animateLeviathanEel(
   peeking: boolean,
   playerWorldX: number,
   playerWorldY: number,
-  playerWorldZ: number
+  playerWorldZ: number,
+  isBursting = false,
+  isAggroFreezing = false
 ): number {
   const isChasing = state === 'chase';
-  const waveSpeed = isChasing ? 9.4 : litByFlashlight ? 7.8 : 4.2;
-  const waveAmp = peeking ? 0.08 : isChasing || litByFlashlight ? 0.56 : 0.34;
+  const waveSpeed = isAggroFreezing
+    ? 26.0
+    : isBursting
+      ? 15.5
+      : isChasing
+        ? 9.4
+        : litByFlashlight
+          ? 7.8
+          : 4.2;
+  const waveAmp = isAggroFreezing
+    ? 0.16
+    : peeking
+      ? 0.08
+      : isBursting
+        ? 0.72
+        : isChasing || litByFlashlight
+          ? 0.56
+          : 0.34;
   const phase = elapsed * waveSpeed;
 
   // Coiling & sinusoidal S-wave along all 18 segments
@@ -399,12 +442,16 @@ export function animateLeviathanEel(
     const seg = rig.segments[i];
     const t = i / (segCount - 1);
     const wave = Math.sin(phase - i * 0.52);
-    const coilBoost = isChasing ? 1.0 + t * 0.45 : 1.0;
+    const coilBoost = isBursting ? 1.45 : isChasing ? 1.0 + t * 0.45 : 1.0;
 
     if (peeking) {
       // Head peeks around doorway while rear segments pull back into shadow
       seg.position.x = i === 0 ? 0.42 : -i * 0.06;
       seg.rotation.y = i === 0 ? 0.18 : 0.05;
+    } else if (isAggroFreezing) {
+      // Violent stop-motion coil tremor before lunging into chase
+      seg.position.x = Math.sin(elapsed * 44 - i * 0.8) * 0.14 * (1 - t * 0.5);
+      seg.rotation.y = Math.cos(elapsed * 38 - i * 0.7) * 0.22;
     } else {
       seg.position.x = wave * waveAmp * (0.28 + t * 1.15) * coilBoost;
       seg.rotation.y = Math.cos(phase - i * 0.52) * 0.24 * coilBoost;
@@ -414,31 +461,38 @@ export function animateLeviathanEel(
     const baseHeight = i === 0 ? 0.66 : i <= 4 ? 0.82 : Math.max(0.25, 0.85 * (1 - t * 0.72));
     seg.position.y =
       baseHeight +
-      (peeking ? 0 : Math.abs(Math.sin(phase * 0.5 - i * 0.38)) * (isChasing ? 0.14 : 0.06));
+      (peeking
+        ? 0
+        : Math.abs(Math.sin(phase * 0.5 - i * 0.38)) * (isBursting ? 0.22 : isChasing ? 0.14 : 0.06));
   }
 
   // Head tracking toward player + creepy sideways tilt to squeeze under doorframes
   const snapPulse =
-    (isChasing || litByFlashlight) && Math.sin(elapsed * 23.0) * Math.cos(elapsed * 13.7) > 0.76
+    (isBursting || isChasing || litByFlashlight) &&
+    Math.sin(elapsed * 23.0) * Math.cos(elapsed * 13.7) > 0.72
       ? (Math.random() > 0.5 ? 1 : -1) * 1.35
       : 0;
 
   // Base sideways doorway-squeeze tilt + 90-degree neck snaps during chase
   rig.headNeckPivot.rotation.z =
     (peeking ? -0.62 : 0.48 + Math.sin(elapsed * 1.9) * 0.14) + snapPulse;
-  rig.headNeckPivot.rotation.x = isChasing ? -0.14 : 0.06;
+  rig.headNeckPivot.rotation.x = isBursting ? -0.25 : isChasing ? -0.14 : 0.06;
 
   // Point head eyes smoothly toward player camera
   rig.headGroup.lookAt(playerWorldX, playerWorldY, playerWorldZ);
 
-  // Unhinge jaw grotesquely wide when chasing or bathed in flashlight beam
-  const jawTarget = peeking
-    ? 0.18
-    : isChasing
-    ? 0.92 + Math.sin(elapsed * 18) * 0.12
-    : litByFlashlight
-    ? 0.68
-    : 0.28 + Math.sin(elapsed * 2.1) * 0.06;
+  // Unhinge jaw grotesquely wide when chasing or bursting
+  const jawTarget = isAggroFreezing
+    ? 1.05 + Math.sin(elapsed * 34) * 0.12
+    : isBursting
+      ? 1.18 + Math.sin(elapsed * 24) * 0.08
+      : peeking
+        ? 0.18
+        : isChasing
+          ? 0.92 + Math.sin(elapsed * 18) * 0.12
+          : litByFlashlight
+            ? 0.68
+            : 0.28 + Math.sin(elapsed * 2.1) * 0.06;
   rig.jawPivot.rotation.x += (jawTarget - rig.jawPivot.rotation.x) * 0.22;
 
   // Stretch dripping dark saliva strands as jaw unhinges
@@ -450,12 +504,12 @@ export function animateLeviathanEel(
 
   // Wet hair strands sway slightly
   for (let h = 0; h < rig.hairStrands.length; h++) {
-    rig.hairStrands[h].rotation.x = Math.sin(elapsed * 3.1 + h) * 0.08;
+    rig.hairStrands[h].rotation.x = Math.sin(elapsed * 3.1 + h) * (isBursting ? 0.18 : 0.08);
   }
 
   // Clawing atrophied human arms scraping the corridor walls & floor
-  const clawRate = isChasing ? 12.0 : 4.8;
-  const clawAmp = Math.min(1, moveSpeed / 2.5 + (isChasing ? 0.5 : 0.2));
+  const clawRate = isAggroFreezing ? 22.0 : isBursting ? 18.5 : isChasing ? 12.0 : 4.8;
+  const clawAmp = Math.min(1, moveSpeed / 2.5 + (isBursting ? 0.8 : isChasing ? 0.5 : 0.2));
   for (const arm of rig.arms) {
     const p = elapsed * clawRate + arm.index * 1.55;
     arm.shoulder.rotation.x = -0.65 + Math.sin(p) * 0.62 * clawAmp;
@@ -898,51 +952,63 @@ export function animateTwistedNurse(
   moveSpeed: number,
   state: EntityAlertState,
   headSnapYawOffset: number,
-  delta = 0.016
+  delta = 0.016,
+  isBursting = false,
+  isAggroFreezing = false
 ): number {
   const isChasing = state === 'chase';
 
   // Quantized stop-motion step time when rushing for uncanny frame-skipping horror
   const effectiveTime = isChasing ? Math.floor(elapsed * 16) / 16 : elapsed;
-  const strideFreq = isChasing ? 12.0 : 4.4;
-  const strideAmp = Math.min(1, moveSpeed / 3.0) * (isChasing ? 0.7 : 0.38);
+  const strideFreq = isBursting ? 15.5 : isChasing ? 12.0 : 4.4;
+  const strideAmp = isAggroFreezing
+    ? 0.06
+    : Math.min(1, moveSpeed / 3.0) * (isBursting ? 0.95 : isChasing ? 0.7 : 0.38);
   const phase = effectiveTime * strideFreq;
   const stepSin = Math.sin(phase);
 
   // 1. Custom 3D Model Procedural Horror Animation
   if (rig.isCustomLoaded && rig.customSwayPivot) {
     if (rig.mixer) {
-      rig.mixer.update(delta);
+      rig.mixer.update(delta * (isBursting ? 1.45 : 1.0));
     }
 
     // Violent random micro-jitter for Silent Hill / Outlast horror twitch
-    const jitterZ = (Math.random() - 0.5) * (isChasing ? 0.16 : 0.045);
-    const jitterX = (Math.random() - 0.5) * (isChasing ? 0.14 : 0.04);
-    const jitterY = (Math.random() - 0.5) * (isChasing ? 0.12 : 0.03);
+    const jitterZ = (Math.random() - 0.5) * (isAggroFreezing ? 0.35 : isBursting ? 0.24 : isChasing ? 0.16 : 0.045);
+    const jitterX = (Math.random() - 0.5) * (isAggroFreezing ? 0.32 : isBursting ? 0.2 : isChasing ? 0.14 : 0.04);
+    const jitterY = (Math.random() - 0.5) * (isAggroFreezing ? 0.28 : isBursting ? 0.18 : isChasing ? 0.12 : 0.03);
 
     // Sudden spastic head/torso twitch
     const spasticTwitch =
-      Math.sin(elapsed * 27.3) * Math.cos(elapsed * 19.1) > 0.72
-        ? (Math.random() > 0.5 ? 1 : -1) * (isChasing ? 0.32 : 0.18)
-        : 0;
+      isAggroFreezing
+        ? (Math.random() > 0.5 ? 1 : -1) * 0.44
+        : Math.sin(elapsed * 27.3) * Math.cos(elapsed * 19.1) > 0.72
+          ? (Math.random() > 0.5 ? 1 : -1) * (isBursting ? 0.42 : isChasing ? 0.32 : 0.18)
+          : 0;
 
     // Fast head tremor when sprinting/chasing
-    const rapidHeadTremor = isChasing ? Math.sin(elapsed * 52) * 0.08 : 0;
+    const rapidHeadTremor = isBursting
+      ? Math.sin(elapsed * 84) * 0.14
+      : isChasing
+        ? Math.sin(elapsed * 52) * 0.08
+        : 0;
 
     // Asymmetrical broken limp (tilts more heavily to one side as she steps)
     const limpTilt = Math.sin(phase) * 0.075 * strideAmp - 0.035 * strideAmp;
     rig.customSwayPivot.rotation.z = limpTilt + jitterZ + spasticTwitch;
 
-    // Aggressive forward hunch when chasing / creeping forward lean when moving
+    // Aggressive forward hunch when chasing / bursting sprint
     const forwardHunch =
-      (isChasing ? 0.36 : 0.11) * Math.max(0.35, strideAmp) + Math.cos(phase) * 0.035 * strideAmp;
+      (isBursting ? 0.52 : isChasing ? 0.36 : 0.11) * Math.max(0.35, strideAmp) +
+      Math.cos(phase) * 0.035 * strideAmp;
     rig.customSwayPivot.rotation.x = forwardHunch + jitterX;
 
     // Head/torso sound-snap: instantly turns toward sound sources + tremor
     rig.customSwayPivot.rotation.y = headSnapYawOffset + rapidHeadTremor + jitterY;
 
     // Vertical footstep bobbing: body drops and recoils on each limping step
-    const verticalBob = Math.abs(Math.sin(phase)) * (isChasing ? 0.075 : 0.038) * strideAmp;
+    const verticalBob =
+      Math.abs(Math.sin(phase)) * (isBursting ? 0.11 : isChasing ? 0.075 : 0.038) * strideAmp;
     rig.customSwayPivot.position.y = verticalBob;
 
     // Lateral hip shift
@@ -1068,3 +1134,489 @@ export function createJumpscareGrabHands(textures: ProceduralTextureSet): Jumpsc
     },
   };
 }
+
+/**
+ * Monster 3: "The Crimson Human-Headed Great White Shark" (~3.5m muscular Great White torso
+ * in slick arterial-veined #6b0505 skin with clearcoat 1.0, tall jagged dorsal fin, sweeping tail,
+ * and an uncanny wide-eyed pale-red human head filled with rows of razor-sharp shark teeth).
+ */
+export function createCrimsonShark(textures: ProceduralTextureSet): CrimsonSharkRig {
+  const root = new THREE.Group();
+  const bodyPivot = new THREE.Group();
+  root.add(bodyPivot);
+
+  const geometries: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    ensureAoUv1(g);
+    geometries.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    materials.push(m);
+    return m;
+  };
+
+  const sharkBodyMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      map: textures.sharkSkinMap,
+      normalMap: textures.sharkSkinNormal,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: textures.sharkSkinRoughness,
+      roughness: 0.9,
+      metalness: 0.08,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.07,
+      sheen: 0.55,
+      sheenRoughness: 0.3,
+      sheenColor: new THREE.Color(0x991b1b),
+    })
+  );
+
+  const humanHeadMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      map: textures.sharkFaceMap,
+      normalMap: textures.sharkFaceNormal,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      roughness: 0.38,
+      metalness: 0.04,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.12,
+      sheen: 0.45,
+      sheenColor: new THREE.Color(0xb91c1c),
+    })
+  );
+
+  const socketMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x090203,
+      roughness: 0.85,
+      metalness: 0.02,
+    })
+  );
+
+  const scleraMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xfef2f2,
+    })
+  );
+
+  const pupilMaterial = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xff2a2a,
+    })
+  ) as THREE.MeshBasicMaterial;
+
+  const mouthInnerMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x240306,
+      roughness: 0.14,
+      metalness: 0.06,
+    })
+  );
+
+  const toothMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xe7e2d4,
+      roughness: 0.25,
+      metalness: 0.08,
+    })
+  );
+
+  // 1. Muscular Great White Torso (~3.5m total length along Z)
+  const torsoMain = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.52, 16, 12)), sharkBodyMat);
+  torsoMain.scale.set(0.95, 1.04, 2.35);
+  torsoMain.position.set(0, 0.48, 0.08);
+  torsoMain.castShadow = true;
+  torsoMain.receiveShadow = true;
+  bodyPivot.add(torsoMain);
+
+  // Muscular Neck Collar seamlessly bridging Great White torso to human head
+  const neckCollar = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.32, 0.46, 0.62, 14)),
+    sharkBodyMat
+  );
+  neckCollar.rotation.x = Math.PI / 2 - 0.14;
+  neckCollar.position.set(0, 0.56, 1.02);
+  neckCollar.castShadow = true;
+  bodyPivot.add(neckCollar);
+
+  // Gill Slits etched along both sides of neck
+  const gillGeo = trackGeo(new THREE.BoxGeometry(0.03, 0.34, 0.045));
+  [-1, 1].forEach((side) => {
+    for (let g = 0; g < 4; g++) {
+      const gill = new THREE.Mesh(gillGeo, mouthInnerMat);
+      gill.position.set(side * 0.44, 0.48, 0.72 - g * 0.11);
+      gill.rotation.y = side * 0.18;
+      gill.rotation.x = 0.12;
+      bodyPivot.add(gill);
+    }
+  });
+
+  // Tall Jagged Dorsal Fin (extruded shark silhouette)
+  const dorsalShape = new THREE.Shape();
+  dorsalShape.moveTo(0, 0);
+  dorsalShape.lineTo(0.28, 0.68);
+  dorsalShape.lineTo(0.42, 0.52);
+  dorsalShape.lineTo(0.34, 0.36);
+  dorsalShape.lineTo(0.46, 0.24);
+  dorsalShape.lineTo(0.48, 0);
+  dorsalShape.closePath();
+  const dorsalGeo = trackGeo(
+    new THREE.ExtrudeGeometry(dorsalShape, {
+      depth: 0.055,
+      bevelEnabled: true,
+      bevelSegments: 2,
+      steps: 1,
+      bevelSize: 0.014,
+      bevelThickness: 0.014,
+    })
+  );
+  dorsalGeo.rotateY(Math.PI / 2);
+  dorsalGeo.translate(-0.028, 0, -0.24);
+
+  const dorsalFin = new THREE.Mesh(dorsalGeo, sharkBodyMat);
+  dorsalFin.position.set(0, 0.88, 0.05);
+  dorsalFin.castShadow = true;
+  bodyPivot.add(dorsalFin);
+
+  // Swept Pectoral Fins
+  const pecShape = new THREE.Shape();
+  pecShape.moveTo(0, 0);
+  pecShape.lineTo(0.74, -0.18);
+  pecShape.lineTo(0.42, -0.34);
+  pecShape.lineTo(0, -0.14);
+  pecShape.closePath();
+  const pecGeo = trackGeo(
+    new THREE.ExtrudeGeometry(pecShape, {
+      depth: 0.04,
+      bevelEnabled: true,
+      bevelSegments: 1,
+      bevelSize: 0.01,
+      bevelThickness: 0.01,
+    })
+  );
+
+  [-1, 1].forEach((side) => {
+    const pec = new THREE.Mesh(pecGeo, sharkBodyMat);
+    pec.position.set(side * 0.42, 0.32, 0.44);
+    pec.rotation.order = 'YXZ';
+    pec.rotation.y = side === 1 ? -0.45 : Math.PI + 0.45;
+    pec.rotation.z = side * -0.22;
+    pec.rotation.x = Math.PI / 2 - 0.25;
+    pec.castShadow = true;
+    bodyPivot.add(pec);
+  });
+
+  // 2. Articulated Muscular Tail + Crescent Caudal Fin
+  const tailMid = new THREE.Group();
+  tailMid.position.set(0, 0.48, -0.95);
+  bodyPivot.add(tailMid);
+
+  const tailMidMesh = new THREE.Mesh(
+    trackGeo(new THREE.ConeGeometry(0.36, 1.05, 12)),
+    sharkBodyMat
+  );
+  tailMidMesh.rotation.x = -Math.PI / 2;
+  tailMidMesh.position.set(0, 0, -0.42);
+  tailMidMesh.scale.set(0.82, 1.0, 1.08);
+  tailMidMesh.castShadow = true;
+  tailMid.add(tailMidMesh);
+
+  const tailEnd = new THREE.Group();
+  tailEnd.position.set(0, 0, -0.88);
+  tailMid.add(tailEnd);
+
+  const caudalShape = new THREE.Shape();
+  caudalShape.moveTo(0, 0);
+  caudalShape.lineTo(0.38, 0.64);
+  caudalShape.lineTo(0.2, 0.06);
+  caudalShape.lineTo(0.32, -0.48);
+  caudalShape.lineTo(0, -0.05);
+  caudalShape.closePath();
+  const caudalGeo = trackGeo(
+    new THREE.ExtrudeGeometry(caudalShape, {
+      depth: 0.045,
+      bevelEnabled: true,
+      bevelSegments: 1,
+      bevelSize: 0.01,
+      bevelThickness: 0.01,
+    })
+  );
+  caudalGeo.rotateY(Math.PI / 2);
+  caudalGeo.translate(-0.022, 0, 0);
+  const caudalFin = new THREE.Mesh(caudalGeo, sharkBodyMat);
+  caudalFin.castShadow = true;
+  tailEnd.add(caudalFin);
+
+  // 3. Uncanny Distorted Pale-Red Human Head grafted onto the Shark Neck
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 0.64, 1.24);
+  bodyPivot.add(headGroup);
+
+  const skull = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.34, 14, 12)), humanHeadMat);
+  skull.scale.set(0.92, 1.18, 1.05);
+  skull.position.set(0, 0.08, 0.06);
+  skull.castShadow = true;
+  headGroup.add(skull);
+
+  // Prominent creased human brow & cheekbones
+  const brow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.5, 0.1, 0.26)), humanHeadMat);
+  brow.position.set(0, 0.24, 0.26);
+  headGroup.add(brow);
+
+  // Wide unblinking bulging eyes with tiny hyper-reflective pupils
+  const eyeSocketGeo = trackGeo(new THREE.SphereGeometry(0.085, 10, 10));
+  const scleraGeo = trackGeo(new THREE.SphereGeometry(0.068, 10, 10));
+  const pupilGeo = trackGeo(new THREE.SphereGeometry(0.018, 8, 8));
+
+  [-1, 1].forEach((side) => {
+    const socket = new THREE.Mesh(eyeSocketGeo, socketMat);
+    socket.scale.set(1.08, 1.15, 0.55);
+    socket.position.set(side * 0.145, 0.15, 0.34);
+    headGroup.add(socket);
+
+    const sclera = new THREE.Mesh(scleraGeo, scleraMat);
+    sclera.position.set(side * 0.145, 0.15, 0.356);
+    headGroup.add(sclera);
+
+    const pupil = new THREE.Mesh(pupilGeo, pupilMaterial);
+    pupil.position.set(side * 0.145, 0.15, 0.422);
+    headGroup.add(pupil);
+  });
+
+  // Dark Stretched Maw Cavity
+  const maw = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.21, 0.17, 0.34, 10)),
+    mouthInnerMat
+  );
+  maw.rotation.x = Math.PI / 2;
+  maw.position.set(0, -0.06, 0.24);
+  headGroup.add(maw);
+
+  // Double rows of Razor-Sharp Great White Shark Teeth (Upper Jaw)
+  const bigToothGeo = trackGeo(new THREE.ConeGeometry(0.024, 0.095, 4));
+  const innerToothGeo = trackGeo(new THREE.ConeGeometry(0.018, 0.072, 4));
+  for (let t = -4; t <= 4; t++) {
+    const tooth = new THREE.Mesh(bigToothGeo, toothMat);
+    tooth.position.set(t * 0.044, -0.005, 0.42 - Math.abs(t) * 0.018);
+    tooth.rotation.x = Math.PI;
+    headGroup.add(tooth);
+
+    if (Math.abs(t) <= 3) {
+      const inner = new THREE.Mesh(innerToothGeo, toothMat);
+      inner.position.set(t * 0.042, 0.012, 0.375 - Math.abs(t) * 0.016);
+      inner.rotation.x = Math.PI - 0.18;
+      headGroup.add(inner);
+    }
+  }
+
+  // Hinged Stretched Lipless Human-Shark Lower Jaw
+  const jawPivot = new THREE.Group();
+  jawPivot.position.set(0, -0.08, 0.14);
+  headGroup.add(jawPivot);
+
+  const lowerJaw = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.4, 0.13, 0.34)), humanHeadMat);
+  lowerJaw.position.set(0, -0.09, 0.15);
+  lowerJaw.castShadow = true;
+  jawPivot.add(lowerJaw);
+
+  const chin = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.16, 10, 8)), humanHeadMat);
+  chin.scale.set(1.05, 0.85, 0.95);
+  chin.position.set(0, -0.13, 0.25);
+  jawPivot.add(chin);
+
+  for (let t = -4; t <= 4; t++) {
+    const tooth = new THREE.Mesh(bigToothGeo, toothMat);
+    tooth.position.set(t * 0.042, -0.01, 0.31 - Math.abs(t) * 0.016);
+    jawPivot.add(tooth);
+  }
+
+  // 4. Expanding Crimson Floor-Water Ripple Rings (anchored to root at y = 0.016)
+  const rippleGeo = trackGeo(new THREE.RingGeometry(0.55, 0.72, 28));
+  rippleGeo.rotateX(-Math.PI / 2);
+
+  const rippleMatA = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0x7f1d1d,
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  ) as THREE.MeshBasicMaterial;
+
+  const rippleMatB = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0x450a0a,
+      transparent: true,
+      opacity: 0.35,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  ) as THREE.MeshBasicMaterial;
+
+  const rippleRingA = new THREE.Mesh(rippleGeo, rippleMatA);
+  rippleRingA.position.set(0, 0.016, 0.45);
+  root.add(rippleRingA);
+
+  const rippleRingB = new THREE.Mesh(rippleGeo, rippleMatB);
+  rippleRingB.position.set(0, 0.018, 0.45);
+  root.add(rippleRingB);
+
+  return {
+    root,
+    bodyPivot,
+    headGroup,
+    jawPivot,
+    tailMid,
+    tailEnd,
+    dorsalFin,
+    rippleRingA,
+    rippleRingB,
+    rippleMatA,
+    rippleMatB,
+    pupilMaterial,
+    dispose: () => {
+      geometries.forEach((g) => g.dispose());
+      materials.forEach((m) => m.dispose());
+    },
+  };
+}
+
+/**
+ * Animates The Crimson Human-Headed Great White Shark:
+ * - submergeAmount: 1.0 = half-submerged dorsal fin + eyes stalking through the linoleum floor;
+ *   0.0 = breached into mid-air during violent lunge or jumpscare.
+ */
+export function animateCrimsonShark(
+  rig: CrimsonSharkRig,
+  elapsed: number,
+  speed: number,
+  submergeAmount: number,
+  pitchAngle: number,
+  isBreaching: boolean,
+  playerWorldX: number,
+  playerWorldY: number,
+  playerWorldZ: number
+): number {
+  const swimFreq = isBreaching ? 15.5 : 4.2 + speed * 1.4;
+  const phase = elapsed * swimFreq;
+
+  // Vertical submerge / breach body offset
+  const baseBodyY = THREE.MathUtils.lerp(0.68, -0.62, Math.max(0, Math.min(1, submergeAmount)));
+  const heave = isBreaching ? Math.sin(phase * 0.65) * 0.12 : Math.sin(phase * 0.5) * 0.025;
+  rig.bodyPivot.position.y = baseBodyY + heave;
+  rig.bodyPivot.rotation.x = pitchAngle;
+  rig.bodyPivot.rotation.z = isBreaching ? Math.sin(phase) * 0.14 : Math.sin(phase * 0.5) * 0.04;
+
+  // Powerful Great White tail sweep
+  const tailAmp = isBreaching ? 0.38 : 0.22;
+  rig.tailMid.rotation.y = Math.sin(phase) * tailAmp;
+  rig.tailEnd.rotation.y = Math.sin(phase - 0.85) * (tailAmp * 1.35);
+
+  // Unblinking human head locks onto player + violent jaw snap when breaching
+  rig.headGroup.lookAt(playerWorldX, playerWorldY, playerWorldZ);
+  const jawTarget = isBreaching
+    ? 0.72 + Math.abs(Math.sin(elapsed * 22)) * 0.38
+    : 0.12 + Math.sin(elapsed * 2.8) * 0.04;
+  rig.jawPivot.rotation.x += (jawTarget - rig.jawPivot.rotation.x) * 0.26;
+
+  // Animated floor water ripples while submerged / emerging
+  const rippleVisibility = Math.max(0.18, submergeAmount);
+  const r1 = (elapsed * 0.95) % 1;
+  const r2 = (elapsed * 0.95 + 0.5) % 1;
+  const s1 = 0.65 + r1 * 1.65;
+  const s2 = 0.65 + r2 * 1.65;
+
+  rig.rippleRingA.scale.set(s1, 1, s1 * 1.35);
+  rig.rippleMatA.opacity = (1 - r1) * 0.48 * rippleVisibility;
+  rig.rippleRingB.scale.set(s2, 1, s2 * 1.35);
+  rig.rippleMatB.opacity = (1 - r2) * 0.36 * rippleVisibility;
+
+  return Math.sin(phase);
+}
+
+/**
+ * Corner-of-the-eye ghostly silhouette & pale distorted face for peripheral hallucinations.
+ */
+export function createPeripheralGhost(textures: ProceduralTextureSet): PeripheralGhostRig {
+  const root = new THREE.Group();
+  const geometries: THREE.BufferGeometry[] = [];
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    geometries.push(g);
+    return g;
+  };
+
+  const torsoMat = new THREE.MeshStandardMaterial({
+    color: 0x090b10,
+    roughness: 0.9,
+    metalness: 0.04,
+    transparent: true,
+    opacity: 0.88,
+    depthWrite: false,
+  });
+
+  const faceMat = new THREE.MeshStandardMaterial({
+    map: textures.corpseSkinMap,
+    color: 0xb6c0c4,
+    roughness: 0.65,
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+  });
+
+  const eyeMat = new THREE.MeshBasicMaterial({
+    color: 0xdff2ff,
+    transparent: true,
+    opacity: 0.95,
+  });
+
+  const body = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.16, 0.24, 1.55, 8)), torsoMat);
+  body.position.set(0, 0.78, 0);
+  root.add(body);
+
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 1.66, 0);
+  root.add(headGroup);
+
+  const head = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.16, 10, 8)), faceMat);
+  head.scale.set(0.86, 1.24, 0.92);
+  headGroup.add(head);
+
+  const eyeGeo = trackGeo(new THREE.SphereGeometry(0.022, 6, 6));
+  [-1, 1].forEach((side) => {
+    const eye = new THREE.Mesh(eyeGeo, eyeMat);
+    eye.position.set(side * 0.058, 0.03, 0.135);
+    headGroup.add(eye);
+  });
+
+  root.visible = false;
+
+  return {
+    root,
+    headGroup,
+    torsoMat,
+    faceMat,
+    eyeMat,
+    dispose: () => {
+      geometries.forEach((g) => g.dispose());
+      torsoMat.dispose();
+      faceMat.dispose();
+      eyeMat.dispose();
+    },
+  };
+}
+
+export function animatePeripheralGhost(
+  rig: PeripheralGhostRig,
+  elapsed: number,
+  opacity: number
+): void {
+  rig.torsoMat.opacity = 0.85 * opacity;
+  rig.faceMat.opacity = 0.92 * opacity;
+  rig.eyeMat.opacity = 0.95 * opacity;
+  rig.headGroup.rotation.z = -0.22 + Math.sin(elapsed * 24) * 0.09;
+}
+

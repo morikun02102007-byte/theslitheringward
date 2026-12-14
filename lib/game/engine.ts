@@ -2,13 +2,19 @@ import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { BackroomsAudio } from './audio';
 import {
+  animateCrimsonShark,
   animateLeviathanEel,
+  animatePeripheralGhost,
   animateTwistedNurse,
+  createCrimsonShark,
   createJumpscareGrabHands,
   createLeviathanEel,
+  createPeripheralGhost,
   createTwistedNurse,
+  CrimsonSharkRig,
   JumpscareGrabHandsRig,
   LeviathanEelRig,
+  PeripheralGhostRig,
   TwistedNurseRig,
 } from './entity';
 import {
@@ -23,6 +29,7 @@ import {
   PILLAR_HALF,
   resolveCircleCollision,
   WALL_HEIGHT,
+  worldToGrid,
 } from './maze';
 import { I18N } from './i18n';
 import { CinemaPostProcessor } from './postprocessing';
@@ -31,8 +38,10 @@ import {
   ChairInstance,
   createExitDoor,
   createWorldItemBuilder,
+  DynamicObstacle,
   ExitDoorRig,
   LockerInstance,
+  MirrorInstance,
   WorldItemInstance,
 } from './props';
 import { createProceduralTextures, ensureAoUv1, ProceduralTextureSet } from './textures';
@@ -54,6 +63,7 @@ const CROUCH_EYE_HEIGHT = 0.9;
 const PLAYER_RADIUS = 0.4;
 const EEL_RADIUS = 0.56;
 const NURSE_RADIUS = 0.36;
+const SHARK_RADIUS = 0.48;
 const WALK_SPEED = 3.6;
 const CROUCH_SPEED = 2.15;
 const SPRINT_SPEED = 6.25;
@@ -125,16 +135,20 @@ export class BackroomsEngine {
   private propColliders: PropCollider[] = [];
   private lockers: LockerInstance[] = [];
   private chairs: ChairInstance[] = [];
+  private obstacles: DynamicObstacle[] = [];
+  private mirrors: MirrorInstance[] = [];
   private itemBuilder = createWorldItemBuilder();
   private worldItems: WorldItemInstance[] = [];
   private thrownProjectiles: ThrownProjectile[] = [];
   private exitDoorRig: ExitDoorRig | null = null;
   private propsDisposer: (() => void) | null = null;
 
-  // Dual Monsters + Phantom + Jumpscare Lens Grab Hands
+  // Triple Monsters + Phantoms + Jumpscare Lens Grab Hands
   private eelRig: LeviathanEelRig;
   private nurseRig: TwistedNurseRig;
+  private sharkRig: CrimsonSharkRig;
   private phantomRig: TwistedNurseRig;
+  private peripheralGhostRig: PeripheralGhostRig;
   private grabHandsRig: JumpscareGrabHandsRig;
 
   // Lighting, Environment IBL, Volumetric God-Rays, Beam-Lit Dust & Nurse Sparks
@@ -238,6 +252,9 @@ export class BackroomsEngine {
   private eelPeekCooldown = 11;
   private prevEelStepSin = 0;
   private eelVocalCooldown = 3;
+  private eelAggroFreezeTimer = 0;
+  private eelBurstTimer = 0;
+  private eelBurstCooldown = 4.5;
 
   // Monster 2: Twisted Nurse AI
   private nursePos = new THREE.Vector3();
@@ -252,6 +269,27 @@ export class BackroomsEngine {
   private nurseHeadSnapOffset = 0;
   private prevNurseStepSin = 0;
   private nurseSparkTimer = 0;
+  private nurseAggroFreezeTimer = 0;
+  private nurseBurstTimer = 0;
+  private nurseBurstCooldown = 4.2;
+
+  // Monster 3: Crimson Human-Headed Great White Shark AI
+  private sharkPos = new THREE.Vector3();
+  private sharkYaw = 0;
+  private sharkState: 'submerged' | 'breach_windup' | 'breaching' | 'submerging' = 'submerged';
+  private sharkTarget: WorldPoint = { x: 0, z: 0 };
+  private sharkNextStep: WorldPoint = { x: 0, z: 0 };
+  private sharkPathTimer = 0;
+  private sharkStateTimer = 0;
+  private sharkSubmergeAmount = 1;
+  private sharkCooldown = 0;
+  private prevSharkSwimSin = 0;
+
+  // Chase Camera & Light Interference
+  private cameraFlinchTimer = 0;
+  private cameraFlinchRoll = 0;
+  private chaseProximity = 0;
+  private chaseElectromagnetic = 0;
 
   // Jumpscare State (2.5s multi-stage)
   private killedBy: KillerKind | null = null;
@@ -271,6 +309,17 @@ export class BackroomsEngine {
   private activeLockers: ActiveLockerEvent[] = [];
   private activeChairs: ActiveChairEvent[] = [];
   private pendingLightPops: PendingLightPop[] = [];
+
+  private peripheralState: 'idle' | 'watching' | 'snapping' = 'idle';
+  private peripheralCooldown = 14;
+  private peripheralSide: -1 | 1 = 1;
+  private peripheralTimer = 0;
+  private wasPlayerMoving = false;
+  private mimicStepPending = false;
+  private mimicStepTimer = 0;
+  private mimicStepCooldown = 9;
+  private doorKnockCooldown = 16;
+  private phantomHumCooldown = 20;
 
   // Loop & timing
   private clock = new THREE.Clock();
@@ -613,9 +662,15 @@ export class BackroomsEngine {
     this.nurseRig = createTwistedNurse(this.textures);
     this.scene.add(this.nurseRig.root);
 
+    this.sharkRig = createCrimsonShark(this.textures);
+    this.scene.add(this.sharkRig.root);
+
     this.phantomRig = createTwistedNurse(this.textures);
     this.phantomRig.root.visible = false;
     this.scene.add(this.phantomRig.root);
+
+    this.peripheralGhostRig = createPeripheralGhost(this.textures);
+    this.scene.add(this.peripheralGhostRig.root);
 
     this.grabHandsRig = createJumpscareGrabHands(this.textures);
     this.camera.add(this.grabHandsRig.root);
@@ -808,6 +863,8 @@ export class BackroomsEngine {
     this.propColliders = [];
     this.lockers = [];
     this.chairs = [];
+    this.obstacles = [];
+    this.mirrors = [];
     this.activeLockers = [];
     this.activeChairs = [];
     this.pendingLightPops = [];
@@ -1145,17 +1202,20 @@ export class BackroomsEngine {
       this.mazeGroup.add(pipeInst);
     }
 
-    // 6. Build 3D Hospital Props & Vietnamese Wall Signage / Notice Posters
+    // 6. Build 3D Hospital Props & Vietnamese Wall Signage / Notice Posters / Mirrors
     const propsBuilt = buildHospitalProps(
       this.mazeData.props,
       this.mazeData.wardSigns,
       this.textures,
-      this.mazeData.wallPosters
+      this.mazeData.wallPosters,
+      this.mazeData.mirrors
     );
     this.mazeGroup.add(propsBuilt.group);
     this.propColliders = propsBuilt.colliders;
     this.lockers = propsBuilt.lockers;
     this.chairs = propsBuilt.chairs;
+    this.obstacles = propsBuilt.obstacles;
+    this.mirrors = propsBuilt.mirrors;
     this.propsDisposer = propsBuilt.dispose;
 
     // 7. Spawn Physical Scavengable Items (Flashlight, Batteries, Keys, Bottles, Erasers)
@@ -1208,7 +1268,7 @@ export class BackroomsEngine {
     this.flashlight.intensity = 0;
     this.volumetricBeam.visible = false;
 
-    // Reset Dual Monsters
+    // Reset Triple Monsters
     this.eelPos.set(this.mazeData.eelStart.x, 0, this.mazeData.eelStart.z);
     this.eelRig.root.position.copy(this.eelPos);
     this.eelState = 'patrol';
@@ -1222,6 +1282,9 @@ export class BackroomsEngine {
     this.prevEelStepSin = 0;
     this.eelVocalCooldown = 2.5;
     this.eelTremorIntensity = 0;
+    this.eelAggroFreezeTimer = 0;
+    this.eelBurstTimer = 0;
+    this.eelBurstCooldown = 4.5;
 
     this.nursePos.set(this.mazeData.nurseStart.x, 0, this.mazeData.nurseStart.z);
     this.nurseRig.root.position.copy(this.nursePos);
@@ -1235,6 +1298,26 @@ export class BackroomsEngine {
     this.nurseHeadSnapOffset = 0;
     this.prevNurseStepSin = 0;
     this.nurseSparkTimer = 0;
+    this.nurseAggroFreezeTimer = 0;
+    this.nurseBurstTimer = 0;
+    this.nurseBurstCooldown = 4.2;
+
+    this.sharkPos.set(this.mazeData.sharkStart.x, 0, this.mazeData.sharkStart.z);
+    this.sharkRig.root.position.copy(this.sharkPos);
+    this.sharkRig.root.visible = true;
+    this.sharkState = 'submerged';
+    this.sharkTarget = this.pickRandomHallwayCell();
+    this.sharkNextStep = { ...this.sharkTarget };
+    this.sharkPathTimer = 0;
+    this.sharkStateTimer = 0;
+    this.sharkSubmergeAmount = 1;
+    this.sharkCooldown = 5.0;
+    this.prevSharkSwimSin = 0;
+
+    this.cameraFlinchTimer = 0;
+    this.cameraFlinchRoll = 0;
+    this.chaseProximity = 0;
+    this.chaseElectromagnetic = 0;
 
     // Reset Psychological Events & Jumpscare
     this.phantomRig.root.visible = false;
@@ -1246,9 +1329,21 @@ export class BackroomsEngine {
     this.phantomDreadSwell = 0;
     this.poltergeistCooldown = 10 + Math.random() * 6;
 
+    this.peripheralGhostRig.root.visible = false;
+    this.peripheralState = 'idle';
+    this.peripheralCooldown = 13 + Math.random() * 8;
+    this.peripheralTimer = 0;
+    this.wasPlayerMoving = false;
+    this.mimicStepPending = false;
+    this.mimicStepTimer = 0;
+    this.mimicStepCooldown = 9;
+    this.doorKnockCooldown = 14 + Math.random() * 6;
+    this.phantomHumCooldown = 18 + Math.random() * 8;
+
     this.killedBy = null;
     this.jumpscareTimer = 0;
     this.grabHandsRig.root.visible = false;
+    this.jumpscareLight.color.setHex(0xfff1dc);
     this.jumpscareLight.intensity = 0;
     this.sparkLifes.fill(0);
 
@@ -1850,10 +1945,15 @@ export class BackroomsEngine {
         Math.sin(time * 47 + fix.seed) > 0.15
           ? 0.12
           : 1.0;
+      const emStrobe =
+        this.chaseElectromagnetic > 0.15 &&
+        Math.sin(time * 44 + fix.seed) > 0.35 - this.chaseElectromagnetic * 0.45
+          ? 0.08
+          : 1.0;
 
-      const intensity = Math.max(0.14, (1.45 + wave) * stutter);
+      const intensity = Math.max(0.08, (1.45 + wave) * stutter * emStrobe);
       light.intensity = intensity;
-      avgFlicker += stutter;
+      avgFlicker += stutter * emStrobe;
 
       this.dustPoolPositions[k].copy(light.position);
       this.dustPoolIntensities[k] = intensity;
@@ -1982,17 +2082,21 @@ export class BackroomsEngine {
       PLAYER_RADIUS * 0.72
     );
 
-    // Dynamic FOV: sprint + crouch + sanity dolly-zoom warp
+    // Dynamic FOV: sprint + crouch + sanity & chase dolly-zoom warp
     const sanityStress = Math.max(0, 1 - this.sanity / 100);
+    const chaseWarp = this.chaseProximity * 10.5;
     const dollyWarp =
-      sanityStress * 5.2 + Math.sin(this.totalRuntime * 2.15) * sanityStress * 3.8;
+      sanityStress * 5.2 +
+      Math.sin(this.totalRuntime * (2.15 + this.chaseProximity * 4.5)) *
+        (sanityStress * 3.8 + this.chaseProximity * 2.4) +
+      chaseWarp;
     const targetFov = (isSprinting ? 78 : this.crouching ? 68 : 72) + dollyWarp;
     if (Math.abs(this.camera.fov - targetFov) > 0.04) {
       this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 8, delta);
       this.camera.updateProjectionMatrix();
     }
 
-    // Handheld Camera Physics + Eel Micro-Tremor
+    // Handheld Camera Physics + Eel Micro-Tremor + Chase Panic Shake + Flinch
     const speedMag = Math.hypot(this.playerVel.x, this.playerVel.y);
     let camOffsetX = 0;
     let camOffsetY = 0;
@@ -2028,11 +2132,19 @@ export class BackroomsEngine {
       camRoll += Math.sin(this.totalRuntime * 0.95) * 0.0045 * breathMult;
     }
 
-    // Leviathan Eel Ground Tremor Micro-Shake
-    if (this.eelTremorIntensity > 0.01) {
-      camOffsetX += Math.sin(this.totalRuntime * 43.0) * 0.022 * this.eelTremorIntensity;
-      camOffsetY += Math.cos(this.totalRuntime * 51.0) * 0.02 * this.eelTremorIntensity;
-      camRoll += Math.sin(this.totalRuntime * 37.0) * 0.012 * this.eelTremorIntensity;
+    // Leviathan Eel Ground Tremor + Active Chase Panic Shake
+    const panicShake = Math.max(this.eelTremorIntensity, this.chaseProximity * 0.85);
+    if (panicShake > 0.01) {
+      camOffsetX += Math.sin(this.totalRuntime * 43.0) * 0.024 * panicShake;
+      camOffsetY += Math.cos(this.totalRuntime * 51.0) * 0.022 * panicShake;
+      camRoll += Math.sin(this.totalRuntime * 37.0) * 0.014 * panicShake;
+    }
+
+    if (this.cameraFlinchTimer > 0) {
+      this.cameraFlinchTimer = Math.max(0, this.cameraFlinchTimer - delta);
+      const flinchNorm = this.cameraFlinchTimer / 0.25;
+      camOffsetY += Math.sin(flinchNorm * Math.PI) * 0.045;
+      camRoll += this.cameraFlinchRoll * flinchNorm;
     }
 
     this.camera.position.set(
@@ -2097,6 +2209,12 @@ export class BackroomsEngine {
       }
       if (this.phantomFlickerTimer > 0) {
         sputter *= Math.sin(this.totalRuntime * 78) > 0 ? 0.08 : 1.35;
+      }
+      if (this.chaseElectromagnetic > 0.15) {
+        const emWave = Math.sin(this.totalRuntime * 52) * Math.cos(this.totalRuntime * 31);
+        if (emWave > 0.55 - this.chaseElectromagnetic * 0.4) {
+          sputter *= 0.14;
+        }
       }
       activeIntensity = 2.4 * sputter;
     }
@@ -2316,12 +2434,111 @@ export class BackroomsEngine {
     }
   }
 
+  private triggerCameraFlinch(rollDir = 1): void {
+    this.cameraFlinchTimer = 0.25;
+    this.cameraFlinchRoll = rollDir * 0.095;
+  }
+
+  private knockNearbyObstacles(x: number, z: number, radius: number, impulse: number): void {
+    for (let i = 0; i < this.obstacles.length; i++) {
+      const obs = this.obstacles[i];
+      const dx = obs.x - x;
+      const dz = obs.z - z;
+      const d = Math.hypot(dx, dz);
+      if (d < radius && d > 0.01) {
+        const nx = dx / d;
+        const nz = dz / d;
+        const justKnocked = !obs.knocked;
+        obs.knocked = true;
+        obs.vx += nx * impulse;
+        obs.vz += nz * impulse;
+        obs.vRot += (Math.random() > 0.5 ? 1 : -1) * (3.5 + Math.random() * 3.0);
+        if (justKnocked) {
+          this.audio.playPropImpact(obs.x, 0.4, obs.z, obs.kind !== 'chair');
+        }
+      }
+    }
+  }
+
+  private updateDynamicObstacles(delta: number): void {
+    for (let i = 0; i < this.obstacles.length; i++) {
+      const obs = this.obstacles[i];
+      const speedSq = obs.vx * obs.vx + obs.vz * obs.vz;
+      if (speedSq < 0.0005 && Math.abs(obs.vRot) < 0.005 && !obs.knocked) continue;
+
+      if (speedSq > 0.0005 || Math.abs(obs.vRot) > 0.005) {
+        const nextX = obs.x + obs.vx * delta;
+        const nextZ = obs.z + obs.vz * delta;
+        const resolved = resolveCircleCollision(this.mazeData.grid, [], nextX, nextZ, 0.42);
+        obs.x = resolved.x;
+        obs.z = resolved.z;
+        obs.rotY += obs.vRot * delta;
+        obs.vx = THREE.MathUtils.damp(obs.vx, 0, 5.2, delta);
+        obs.vz = THREE.MathUtils.damp(obs.vz, 0, 5.2, delta);
+        obs.vRot = THREE.MathUtils.damp(obs.vRot, 0, 4.8, delta);
+
+        if (obs.colliderIdx >= 0 && this.propColliders[obs.colliderIdx]) {
+          const col = this.propColliders[obs.colliderIdx];
+          const halfW = (col.maxX - col.minX) * 0.5;
+          const halfD = (col.maxZ - col.minZ) * 0.5;
+          col.minX = obs.x - halfW;
+          col.maxX = obs.x + halfW;
+          col.minZ = obs.z - halfD;
+          col.maxZ = obs.z + halfD;
+        }
+      }
+
+      if (obs.knocked && obs.kind === 'iv_stand') {
+        obs.tiltX = THREE.MathUtils.damp(obs.tiltX, Math.PI * 0.46, 7.5, delta);
+      } else if (obs.knocked && obs.kind === 'chair') {
+        obs.tiltZ = THREE.MathUtils.damp(obs.tiltZ, 1.25, 7.5, delta);
+      }
+
+      obs.group.position.set(obs.x, 0, obs.z);
+      obs.group.rotation.set(obs.tiltX, obs.rotY, obs.tiltZ);
+    }
+  }
+
+  private pickFlankingPointNear(px: number, pz: number): WorldPoint {
+    const base = worldToGrid(px, pz);
+    const offsets: [number, number][] = [
+      [2, 0],
+      [-2, 0],
+      [0, 2],
+      [0, -2],
+      [1, 1],
+      [-1, -1],
+    ];
+    for (let k = 0; k < offsets.length; k++) {
+      const idx = Math.floor(Math.random() * offsets.length);
+      const gx = base.gx + offsets[idx][0];
+      const gz = base.gz + offsets[idx][1];
+      if (
+        gx > 0 &&
+        gx < this.mazeData.size - 1 &&
+        gz > 0 &&
+        gz < this.mazeData.size - 1 &&
+        this.mazeData.grid[gz][gx] === 0
+      ) {
+        return gridToWorld(gx, gz);
+      }
+    }
+    return { x: px, z: pz };
+  }
+
   private updateLeviathanEelAI(delta: number, playerMoving: boolean): number {
     const ex = this.eelPos.x;
     const ez = this.eelPos.z;
     const px = this.playerPos.x;
     const pz = this.playerPos.z;
     const dist = Math.hypot(px - ex, pz - ez);
+
+    if (this.eelAggroFreezeTimer > 0) {
+      this.eelAggroFreezeTimer = Math.max(0, this.eelAggroFreezeTimer - delta);
+    }
+    if (this.eelBurstTimer > 0) {
+      this.eelBurstTimer = Math.max(0, this.eelBurstTimer - delta);
+    }
 
     const los =
       dist < 24 &&
@@ -2336,7 +2553,9 @@ export class BackroomsEngine {
       );
 
     // Check if player's flashlight hits the Eel
-    _vec3A.set(ex - this.flashlight.position.x, 1.1 - this.flashlight.position.y, ez - this.flashlight.position.z).normalize();
+    _vec3A
+      .set(ex - this.flashlight.position.x, 1.1 - this.flashlight.position.y, ez - this.flashlight.position.z)
+      .normalize();
     const litByFlashlight =
       this.hasFlashlight &&
       this.flashlightOn &&
@@ -2352,19 +2571,24 @@ export class BackroomsEngine {
 
     if ((los && dist < sightRange) || litByFlashlight) {
       if (this.eelState !== 'chase') {
+        this.audio.playAggroSting('eel');
         this.audio.playEelVocal(ex, 1.5, ez, 0.95);
+        this.eelAggroFreezeTimer = 0.4;
+        this.eelBurstCooldown = 3.2;
+        this.triggerCameraFlinch(1);
       }
       this.eelState = 'chase';
       this.eelTarget = { x: px, z: pz };
       this.eelChaseMemoryTimer =
-        (this.crouching && !this.flashlightOn ? 2.4 : 5.4) + (nightmare ? 1.6 : 0);
+        (this.crouching && !this.flashlightOn ? 2.4 : 6.0) + (nightmare ? 1.8 : 0);
       this.eelPeekTimer = 0;
     } else if (this.eelState === 'chase') {
       const decayMult = this.crouching && !this.flashlightOn && !playerMoving ? 2.6 : 1.0;
       this.eelChaseMemoryTimer -= delta * decayMult;
       if (this.eelChaseMemoryTimer <= 0) {
         this.eelState = 'investigate';
-        this.eelInvestigateTimer = 3.5;
+        this.eelInvestigateTimer = 5.5;
+        this.eelTarget = this.pickFlankingPointNear(px, pz);
       } else if (los) {
         this.eelTarget = { x: px, z: pz };
       }
@@ -2394,9 +2618,19 @@ export class BackroomsEngine {
       }
     }
 
+    // Periodic Chase Burst Lunge
+    if (this.eelState === 'chase' && this.eelAggroFreezeTimer <= 0) {
+      this.eelBurstCooldown -= delta;
+      if (this.eelBurstCooldown <= 0 && dist > 2.2) {
+        this.eelBurstTimer = 1.2;
+        this.eelBurstCooldown = nightmare ? 3.8 : 5.0;
+        this.audio.playMonsterBurstLunge('eel', ex, 1.3, ez);
+      }
+    }
+
     this.eelPathTimer -= delta;
     if (this.eelPathTimer <= 0) {
-      this.eelPathTimer = this.eelState === 'chase' ? 0.22 : 0.55;
+      this.eelPathTimer = this.eelState === 'chase' ? 0.2 : 0.55;
       this.eelNextStep = getNextPathTarget(
         this.mazeData.grid,
         ex,
@@ -2407,16 +2641,23 @@ export class BackroomsEngine {
     }
 
     const isPeeking = this.eelPeekTimer > 0 && this.eelState === 'patrol';
+    const isAggroFreezing = this.eelAggroFreezeTimer > 0;
+    const isBursting = this.eelBurstTimer > 0 && this.eelState === 'chase';
     const speedMult = nightmare ? 1.18 : 1.0;
-    const moveSpeed = isPeeking
-      ? 0
-      : (this.eelState === 'chase'
-          ? 4.75
-          : this.eelState === 'investigate'
-            ? 3.3
-            : 2.35) * speedMult;
 
-    if (!isPeeking) {
+    let moveSpeed =
+      (this.eelState === 'chase'
+        ? isBursting
+          ? 6.45
+          : 4.85
+        : this.eelState === 'investigate'
+          ? 3.4
+          : 2.35) * speedMult;
+    if (isPeeking || isAggroFreezing) {
+      moveSpeed = 0;
+    }
+
+    if (moveSpeed > 0.05) {
       const toX = this.eelNextStep.x - ex;
       const toZ = this.eelNextStep.z - ez;
       const toLen = Math.hypot(toX, toZ);
@@ -2437,7 +2678,10 @@ export class BackroomsEngine {
         let diff = targetYaw - this.eelYaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        this.eelYaw += diff * Math.min(1, delta * 7.5);
+        this.eelYaw += diff * Math.min(1, delta * 8.0);
+      }
+      if (this.eelState === 'chase') {
+        this.knockNearbyObstacles(this.eelPos.x, this.eelPos.z, 1.55, isBursting ? 6.8 : 4.5);
       }
     }
 
@@ -2452,7 +2696,9 @@ export class BackroomsEngine {
       isPeeking,
       this.camera.position.x,
       this.camera.position.y,
-      this.camera.position.z
+      this.camera.position.z,
+      isBursting,
+      isAggroFreezing
     );
 
     if (!isPeeking && this.prevEelStepSin >= 0 && stepSin < 0) {
@@ -2494,6 +2740,13 @@ export class BackroomsEngine {
     const pz = this.playerPos.z;
     const dist = Math.hypot(px - nx, pz - nz);
 
+    if (this.nurseAggroFreezeTimer > 0) {
+      this.nurseAggroFreezeTimer = Math.max(0, this.nurseAggroFreezeTimer - delta);
+    }
+    if (this.nurseBurstTimer > 0) {
+      this.nurseBurstTimer = Math.max(0, this.nurseBurstTimer - delta);
+    }
+
     if (this.nurseHeadSnapTimer > 0) {
       this.nurseHeadSnapTimer -= delta;
       if (this.nurseHeadSnapTimer <= 0) {
@@ -2524,16 +2777,23 @@ export class BackroomsEngine {
       (playerSprinting ? 22 : this.crouching ? 2.2 : 6.5) * (nightmare ? 1.25 : 1.0);
 
     if (los && dist < sightRange) {
+      if (this.nurseState !== 'chase') {
+        this.audio.playAggroSting('nurse');
+        this.nurseAggroFreezeTimer = 0.4;
+        this.nurseBurstCooldown = 3.0;
+        this.triggerCameraFlinch(-1);
+      }
       this.nurseState = 'chase';
       this.nurseTarget = { x: px, z: pz };
       this.nurseChaseMemoryTimer =
-        (this.crouching && !this.flashlightOn ? 2.2 : 4.8) + (nightmare ? 1.6 : 0);
+        (this.crouching && !this.flashlightOn ? 2.2 : 5.5) + (nightmare ? 1.6 : 0);
     } else if (this.nurseState === 'chase') {
       const decayMult = this.crouching && !this.flashlightOn && !playerMoving ? 2.8 : 1.0;
       this.nurseChaseMemoryTimer -= delta * decayMult;
       if (this.nurseChaseMemoryTimer <= 0) {
         this.nurseState = 'investigate';
-        this.nurseInvestigateTimer = 3.5;
+        this.nurseInvestigateTimer = 5.5;
+        this.nurseTarget = this.pickFlankingPointNear(px, pz);
       } else if (los) {
         this.nurseTarget = { x: px, z: pz };
       }
@@ -2554,9 +2814,18 @@ export class BackroomsEngine {
       }
     }
 
+    if (this.nurseState === 'chase' && this.nurseAggroFreezeTimer <= 0) {
+      this.nurseBurstCooldown -= delta;
+      if (this.nurseBurstCooldown <= 0 && dist > 2.0) {
+        this.nurseBurstTimer = 1.2;
+        this.nurseBurstCooldown = nightmare ? 3.5 : 4.6;
+        this.audio.playMonsterBurstLunge('nurse', nx, 1.5, nz);
+      }
+    }
+
     this.nursePathTimer -= delta;
     if (this.nursePathTimer <= 0) {
-      this.nursePathTimer = this.nurseState === 'chase' ? 0.22 : 0.5;
+      this.nursePathTimer = this.nurseState === 'chase' ? 0.2 : 0.5;
       this.nurseNextStep = getNextPathTarget(
         this.mazeData.grid,
         nx,
@@ -2566,35 +2835,47 @@ export class BackroomsEngine {
       );
     }
 
+    const isAggroFreezing = this.nurseAggroFreezeTimer > 0;
+    const isBursting = this.nurseBurstTimer > 0 && this.nurseState === 'chase';
     const speedMult = nightmare ? 1.18 : 1.0;
-    const moveSpeed =
+    let moveSpeed =
       (this.nurseState === 'chase'
-        ? 4.45
+        ? isBursting
+          ? 6.15
+          : 4.55
         : this.nurseState === 'investigate'
           ? 3.45
           : 2.05) * speedMult;
+    if (isAggroFreezing) {
+      moveSpeed = 0;
+    }
 
-    const toX = this.nurseNextStep.x - nx;
-    const toZ = this.nurseNextStep.z - nz;
-    const toLen = Math.hypot(toX, toZ);
-    if (toLen > 0.05) {
-      const stepX = nx + (toX / toLen) * moveSpeed * delta;
-      const stepZ = nz + (toZ / toLen) * moveSpeed * delta;
-      const resolved = resolveCircleCollision(
-        this.mazeData.grid,
-        this.propColliders,
-        stepX,
-        stepZ,
-        NURSE_RADIUS
-      );
-      this.nursePos.x = resolved.x;
-      this.nursePos.z = resolved.z;
+    if (moveSpeed > 0.05) {
+      const toX = this.nurseNextStep.x - nx;
+      const toZ = this.nurseNextStep.z - nz;
+      const toLen = Math.hypot(toX, toZ);
+      if (toLen > 0.05) {
+        const stepX = nx + (toX / toLen) * moveSpeed * delta;
+        const stepZ = nz + (toZ / toLen) * moveSpeed * delta;
+        const resolved = resolveCircleCollision(
+          this.mazeData.grid,
+          this.propColliders,
+          stepX,
+          stepZ,
+          NURSE_RADIUS
+        );
+        this.nursePos.x = resolved.x;
+        this.nursePos.z = resolved.z;
 
-      const targetYaw = Math.atan2(toX, toZ);
-      let diff = targetYaw - this.nurseYaw;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      this.nurseYaw += diff * Math.min(1, delta * 9);
+        const targetYaw = Math.atan2(toX, toZ);
+        let diff = targetYaw - this.nurseYaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.nurseYaw += diff * Math.min(1, delta * 9);
+      }
+      if (this.nurseState === 'chase') {
+        this.knockNearbyObstacles(this.nursePos.x, this.nursePos.z, 1.4, isBursting ? 6.2 : 4.0);
+      }
     }
 
     this.nurseRig.root.position.set(this.nursePos.x, 0, this.nursePos.z);
@@ -2605,7 +2886,9 @@ export class BackroomsEngine {
       moveSpeed,
       this.nurseState,
       this.nurseHeadSnapOffset,
-      delta
+      delta,
+      isBursting,
+      isAggroFreezing
     );
 
     if (this.prevNurseStepSin >= 0 && stepSin < 0) {
@@ -2630,11 +2913,333 @@ export class BackroomsEngine {
     return dist;
   }
 
-  private updatePsychologicalEvents(delta: number, minMonsterDist: number): void {
+  private updateCrimsonSharkAI(delta: number): number {
+    const sx = this.sharkPos.x;
+    const sz = this.sharkPos.z;
+    const px = this.playerPos.x;
+    const pz = this.playerPos.z;
+    const dist = Math.hypot(px - sx, pz - sz);
+    const nightmare = this.difficulty === 'nightmare';
+
+    if (this.sharkCooldown > 0) {
+      this.sharkCooldown = Math.max(0, this.sharkCooldown - delta);
+    }
+
+    const los =
+      dist < 22 &&
+      hasLineOfSight(this.mazeData.grid, this.propColliders, sx, sz, px, pz, false);
+
+    // Check if player is looking away from Shark (prime ambush!)
+    this.camera.getWorldDirection(_forward);
+    _forward.y = 0;
+    if (_forward.lengthSq() > 1e-5) _forward.normalize();
+    _vec3A.set(sx - px, 0, sz - pz);
+    if (_vec3A.lengthSq() > 1e-5) _vec3A.normalize();
+    const playerLookDot = _vec3A.dot(_forward);
+
+    let pitchAngle = 0;
+    let moveSpeed = 0;
+
+    if (this.sharkState === 'submerged') {
+      this.sharkSubmergeAmount = THREE.MathUtils.damp(this.sharkSubmergeAmount, 1, 7, delta);
+      moveSpeed = (dist < 16 ? 3.25 : 2.55) * (nightmare ? 1.15 : 1.0);
+
+      // Stealthily stalk toward hallway near player once cooldown finishes
+      if (this.sharkCooldown <= 0 && dist < 24) {
+        this.sharkTarget = { x: px, z: pz };
+      } else if (Math.hypot(this.sharkTarget.x - sx, this.sharkTarget.z - sz) < 1.3) {
+        this.sharkTarget = this.pickRandomHallwayCell();
+      }
+
+      // Trigger violent Breach Ambush when player turns back or gets very close
+      const ambushReady =
+        this.sharkCooldown <= 0 &&
+        los &&
+        ((dist < 9.5 && playerLookDot < 0.35) || dist < 4.4);
+      if (ambushReady) {
+        this.sharkState = 'breach_windup';
+        this.sharkStateTimer = 0.36;
+        this.phantomDreadSwell = 0.9;
+      }
+    } else if (this.sharkState === 'breach_windup') {
+      this.sharkStateTimer -= delta;
+      this.sharkSubmergeAmount = THREE.MathUtils.damp(this.sharkSubmergeAmount, 0.72, 10, delta);
+      pitchAngle = -0.35;
+      moveSpeed = 0;
+      if (this.sharkStateTimer <= 0) {
+        this.sharkState = 'breaching';
+        this.sharkStateTimer = nightmare ? 3.8 : 3.2;
+        this.sharkTarget = { x: px, z: pz };
+        this.audio.playSharkSplashBreach(sx, 0.5, sz);
+        this.audio.playAggroSting('shark');
+        this.triggerCameraFlinch(Math.random() > 0.5 ? 1 : -1);
+      }
+    } else if (this.sharkState === 'breaching') {
+      this.sharkStateTimer -= delta;
+      this.sharkSubmergeAmount = THREE.MathUtils.damp(this.sharkSubmergeAmount, 0, 14, delta);
+      pitchAngle = this.sharkStateTimer > 2.6 ? -0.28 : 0.06;
+      moveSpeed = (this.sharkStateTimer > 2.2 ? 6.05 : 5.25) * (nightmare ? 1.14 : 1.0);
+      this.sharkTarget = { x: px, z: pz };
+
+      if (this.sharkStateTimer <= 0) {
+        this.sharkState = 'submerging';
+        this.sharkStateTimer = 0.65;
+        this.audio.playSharkSubmerge(sx, 0.2, sz);
+      }
+    } else {
+      // 'submerging'
+      this.sharkStateTimer -= delta;
+      this.sharkSubmergeAmount = THREE.MathUtils.damp(this.sharkSubmergeAmount, 1, 8, delta);
+      pitchAngle = 0.38;
+      moveSpeed = 1.8;
+      if (this.sharkStateTimer <= 0) {
+        this.sharkState = 'submerged';
+        this.sharkCooldown = nightmare ? 5.5 : 7.5;
+        this.sharkTarget = this.pickRandomHallwayCell();
+      }
+    }
+
+    this.sharkPathTimer -= delta;
+    if (this.sharkPathTimer <= 0) {
+      this.sharkPathTimer = this.sharkState === 'breaching' ? 0.16 : 0.45;
+      this.sharkNextStep = getNextPathTarget(
+        this.mazeData.grid,
+        sx,
+        sz,
+        this.sharkTarget.x,
+        this.sharkTarget.z
+      );
+    }
+
+    if (moveSpeed > 0.05) {
+      const toX = this.sharkNextStep.x - sx;
+      const toZ = this.sharkNextStep.z - sz;
+      const toLen = Math.hypot(toX, toZ);
+      if (toLen > 0.05) {
+        const stepX = sx + (toX / toLen) * moveSpeed * delta;
+        const stepZ = sz + (toZ / toLen) * moveSpeed * delta;
+        const resolved = resolveCircleCollision(
+          this.mazeData.grid,
+          this.propColliders,
+          stepX,
+          stepZ,
+          SHARK_RADIUS
+        );
+        this.sharkPos.x = resolved.x;
+        this.sharkPos.z = resolved.z;
+
+        const targetYaw = Math.atan2(toX, toZ);
+        let diff = targetYaw - this.sharkYaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.sharkYaw += diff * Math.min(1, delta * 9.5);
+      }
+      if (this.sharkState === 'breaching') {
+        this.knockNearbyObstacles(this.sharkPos.x, this.sharkPos.z, 1.65, 7.2);
+      }
+    }
+
+    this.sharkRig.root.position.set(this.sharkPos.x, 0, this.sharkPos.z);
+    this.sharkRig.root.rotation.y = this.sharkYaw;
+    const swimSin = animateCrimsonShark(
+      this.sharkRig,
+      this.totalRuntime,
+      moveSpeed,
+      this.sharkSubmergeAmount,
+      pitchAngle,
+      this.sharkState === 'breaching',
+      this.camera.position.x,
+      this.camera.position.y,
+      this.camera.position.z
+    );
+
+    if (this.sharkState === 'submerged' && this.prevSharkSwimSin >= 0 && swimSin < 0) {
+      this.audio.playSharkWaterRipple(this.sharkPos.x, 0.08, this.sharkPos.z, dist);
+    }
+    this.prevSharkSwimSin = swimSin;
+
+    if (
+      (this.sharkState === 'breaching' && dist < 1.28 && this.phase === 'playing') ||
+      (this.sharkState === 'submerged' && dist < 0.92 && this.phase === 'playing')
+    ) {
+      this.triggerJumpscare('shark');
+    }
+
+    return dist;
+  }
+
+  private updatePsychologicalEvents(
+    delta: number,
+    minMonsterDist: number,
+    playerMoving: boolean
+  ): void {
     if (this.phantomFlickerTimer > 0) {
       this.phantomFlickerTimer = Math.max(0, this.phantomFlickerTimer - delta);
     }
     this.phantomDreadSwell = Math.max(0, this.phantomDreadSwell - delta * 0.35);
+
+    this.camera.getWorldDirection(_forward);
+    _forward.y = 0;
+    if (_forward.lengthSq() > 1e-5) _forward.normalize();
+    _right.crossVectors(_forward, _up).normalize();
+
+    // A. Peripheral Hallucinations ("Corner-of-the-Eye" Scares)
+    if (this.peripheralState === 'idle') {
+      this.peripheralCooldown -= delta;
+      if (
+        this.peripheralCooldown <= 0 &&
+        this.sanity < 82 &&
+        this.chaseProximity < 0.1 &&
+        minMonsterDist > 12
+      ) {
+        this.peripheralSide = Math.random() > 0.5 ? 1 : -1;
+        const angleOff = (74 + Math.random() * 10) * (Math.PI / 180) * this.peripheralSide;
+        const spawnDist = 3.5 + Math.random() * 1.4;
+        const dirX = _forward.x * Math.cos(angleOff) + _right.x * Math.sin(angleOff);
+        const dirZ = _forward.z * Math.cos(angleOff) + _right.z * Math.sin(angleOff);
+        const gx = this.playerPos.x + dirX * spawnDist;
+        const gz = this.playerPos.z + dirZ * spawnDist;
+        const cell = worldToGrid(gx, gz);
+        if (
+          this.mazeData.grid[cell.gz]?.[cell.gx] === 0 &&
+          hasLineOfSight(
+            this.mazeData.grid,
+            this.propColliders,
+            this.playerPos.x,
+            this.playerPos.z,
+            gx,
+            gz,
+            false
+          )
+        ) {
+          this.peripheralGhostRig.root.position.set(gx, 0, gz);
+          this.peripheralGhostRig.root.rotation.y = Math.atan2(
+            this.playerPos.x - gx,
+            this.playerPos.z - gz
+          );
+          this.peripheralGhostRig.root.visible = true;
+          this.peripheralState = 'watching';
+          this.peripheralTimer = 4.5;
+        } else {
+          this.peripheralCooldown = 5;
+        }
+      }
+    } else if (this.peripheralState === 'watching') {
+      this.peripheralTimer -= delta;
+      const gx = this.peripheralGhostRig.root.position.x;
+      const gz = this.peripheralGhostRig.root.position.z;
+      _vec3A.set(gx - this.playerPos.x, 0, gz - this.playerPos.z).normalize();
+      const lookDot = _vec3A.dot(_forward);
+      animatePeripheralGhost(this.peripheralGhostRig, this.totalRuntime, 0.9);
+
+      if (lookDot > 0.78) {
+        this.peripheralState = 'snapping';
+        this.peripheralTimer = 0.13;
+        this.audio.playPeripheralWhisper(this.peripheralSide);
+        this.triggerCameraFlinch(this.peripheralSide);
+        this.sanity = Math.max(0, this.sanity - 5);
+      } else if (this.peripheralTimer <= 0) {
+        this.peripheralGhostRig.root.visible = false;
+        this.peripheralState = 'idle';
+        this.peripheralCooldown = 16 + Math.random() * 10;
+      }
+    } else if (this.peripheralState === 'snapping') {
+      this.peripheralTimer -= delta;
+      animatePeripheralGhost(
+        this.peripheralGhostRig,
+        this.totalRuntime * 3,
+        Math.max(0, this.peripheralTimer / 0.13)
+      );
+      if (this.peripheralTimer <= 0) {
+        this.peripheralGhostRig.root.visible = false;
+        this.peripheralState = 'idle';
+        this.peripheralCooldown = 20 + Math.random() * 14;
+      }
+    }
+
+    // B. Auditory Deception (Mimic Footsteps, Door Knocks & Ward Humming)
+    if (this.mimicStepCooldown > 0) this.mimicStepCooldown -= delta;
+    if (
+      this.wasPlayerMoving &&
+      !playerMoving &&
+      this.sanity < 84 &&
+      this.mimicStepCooldown <= 0 &&
+      this.chaseProximity < 0.1
+    ) {
+      this.mimicStepPending = true;
+      this.mimicStepTimer = 0.48;
+      this.mimicStepCooldown = 12 + Math.random() * 8;
+    }
+    this.wasPlayerMoving = playerMoving;
+
+    if (this.mimicStepPending) {
+      this.mimicStepTimer -= delta;
+      if (this.mimicStepTimer <= 0) {
+        this.mimicStepPending = false;
+        const bx = this.playerPos.x - _forward.x * 2.1 + _right.x * (Math.random() - 0.5) * 0.8;
+        const bz = this.playerPos.z - _forward.z * 2.1 + _right.z * (Math.random() - 0.5) * 0.8;
+        this.audio.playMimicFootstep(bx, 0.1, bz);
+      }
+    }
+
+    this.doorKnockCooldown -= delta;
+    if (this.doorKnockCooldown <= 0 && this.chaseProximity < 0.1) {
+      this.doorKnockCooldown = 16 + Math.random() * 12;
+      const side = Math.random() > 0.5 ? 1 : -1;
+      const kx = this.playerPos.x + _right.x * side * 3.6 - _forward.x * 1.4;
+      const kz = this.playerPos.z + _right.z * side * 3.6 - _forward.z * 1.4;
+      this.audio.playDoorKnock(kx, 1.45, kz);
+    }
+
+    this.phantomHumCooldown -= delta;
+    if (this.phantomHumCooldown <= 0 && this.chaseProximity < 0.1 && this.sanity < 88) {
+      this.phantomHumCooldown = 22 + Math.random() * 14;
+      const ang = Math.random() * Math.PI * 2;
+      this.audio.playPhantomHum(
+        this.playerPos.x + Math.cos(ang) * 7.5,
+        1.5,
+        this.playerPos.z + Math.sin(ang) * 7.5
+      );
+    }
+
+    // C. Mirror Reflection Scares (Flashlight Sweep)
+    for (let i = 0; i < this.mirrors.length; i++) {
+      const m = this.mirrors[i];
+      if (m.flashTimer > 0) {
+        m.flashTimer -= delta;
+        if (m.flashTimer <= 0) {
+          m.reflectionMesh.visible = false;
+          m.reflectionMat.opacity = 0;
+        } else {
+          m.reflectionMat.opacity = Math.min(0.92, (m.flashTimer / 0.26) * 1.2);
+        }
+        continue;
+      }
+
+      if (!this.hasFlashlight || !this.flashlightOn || this.totalRuntime < m.cooldownUntil) {
+        continue;
+      }
+
+      const dx = m.x - this.flashlight.position.x;
+      const dy = m.y - this.flashlight.position.y;
+      const dz = m.z - this.flashlight.position.z;
+      const d = Math.hypot(dx, dy, dz);
+      if (d > 1.6 && d < 9.5) {
+        const toPlayerDot = ((this.playerPos.x - m.x) * m.nx + (this.playerPos.z - m.z) * m.nz) / d;
+        if (toPlayerDot > 0.22) {
+          _vec3A.set(dx / d, dy / d, dz / d);
+          if (_vec3A.dot(this.flashlightAimDir) > 0.89 && Math.random() < 0.45) {
+            m.flashTimer = 0.26;
+            m.cooldownUntil = this.totalRuntime + 34;
+            m.reflectionMesh.visible = true;
+            m.reflectionMat.opacity = 0.9;
+            this.audio.playMirrorReflectionScare();
+            this.triggerCameraFlinch(1);
+            this.sanity = Math.max(0, this.sanity - 7);
+          }
+        }
+      }
+    }
 
     // 1. Phantom Sighting ("Don't Look")
     if (this.phantomState === 'idle') {
@@ -2873,6 +3478,7 @@ export class BackroomsEngine {
     this.touchMoveX = 0;
     this.touchMoveY = 0;
     this.phantomRig.root.visible = false;
+    this.peripheralGhostRig.root.visible = false;
     this.inventoryOpen = false;
     this.interactPrompt = null;
     this.flashlight.intensity = 0;
@@ -2882,6 +3488,8 @@ export class BackroomsEngine {
     this.audio.silenceForJumpscare();
     if (killer === 'eel') {
       this.audio.playEelJumpscare();
+    } else if (killer === 'shark') {
+      this.audio.playSharkJumpscare();
     } else {
       this.audio.playNurseJumpscare();
     }
@@ -2935,6 +3543,7 @@ export class BackroomsEngine {
       );
 
       if (this.killedBy === 'eel') {
+        this.jumpscareLight.color.setHex(0xfff1dc);
         this.eelRig.root.position.set(
           this.jumpscareOriginPos.x + _forward.x * faceDist,
           0.95,
@@ -2957,7 +3566,34 @@ export class BackroomsEngine {
           STAND_EYE_HEIGHT + 0.08 + shakeY,
           this.eelRig.root.position.z
         );
+      } else if (this.killedBy === 'shark') {
+        // Crimson Shark erupts vertically out of the floor straight into the camera!
+        this.jumpscareLight.color.setHex(0xdc2626);
+        const eruptY = THREE.MathUtils.lerp(-0.65, 0.56, lungeT);
+        this.sharkRig.root.position.set(
+          this.jumpscareOriginPos.x + _forward.x * (faceDist + 0.35),
+          eruptY,
+          this.jumpscareOriginPos.z + _forward.z * (faceDist + 0.35)
+        );
+        this.sharkRig.root.rotation.y = Math.atan2(-_forward.x, -_forward.z);
+        animateCrimsonShark(
+          this.sharkRig,
+          this.totalRuntime * 2.5,
+          8.5,
+          0,
+          -0.25,
+          true,
+          this.camera.position.x,
+          this.camera.position.y,
+          this.camera.position.z
+        );
+        this.camera.lookAt(
+          this.sharkRig.root.position.x,
+          STAND_EYE_HEIGHT - 0.1 + shakeY,
+          this.sharkRig.root.position.z
+        );
       } else {
+        this.jumpscareLight.color.setHex(0xfff1dc);
         this.nurseRig.root.position.set(
           this.jumpscareOriginPos.x + _forward.x * (faceDist - 0.08),
           -0.28,
@@ -2988,7 +3624,7 @@ export class BackroomsEngine {
         this.camera.position.z + _forward.z * 0.42
       );
       if (progress < 1.8) {
-        this.jumpscareLight.intensity = Math.random() > 0.28 ? 8.5 : 1.8;
+        this.jumpscareLight.intensity = Math.random() > 0.28 ? 9.5 : 1.8;
       } else {
         // Stage 3: Fierce strobe & crimson overload before black cut
         this.jumpscareLight.intensity = Math.sin(this.totalRuntime * 85) > 0 ? 15.0 : 0.6;
@@ -3016,11 +3652,23 @@ export class BackroomsEngine {
       this.playerPos.x - this.nursePos.x,
       this.playerPos.z - this.nursePos.z
     );
-    const minDistance = Math.min(eelDist, nurseDist);
+    const sharkDist = Math.hypot(
+      this.playerPos.x - this.sharkPos.x,
+      this.playerPos.z - this.sharkPos.z
+    );
+    const minDistance = Math.min(eelDist, nurseDist, sharkDist);
     let activeState: EntityAlertState = 'patrol';
-    if (this.eelState === 'chase' || this.nurseState === 'chase') {
+    if (
+      this.eelState === 'chase' ||
+      this.nurseState === 'chase' ||
+      this.sharkState === 'breaching'
+    ) {
       activeState = 'chase';
-    } else if (this.eelState === 'investigate' || this.nurseState === 'investigate') {
+    } else if (
+      this.eelState === 'investigate' ||
+      this.nurseState === 'investigate' ||
+      this.sharkState === 'breach_windup'
+    ) {
       activeState = 'investigate';
     }
     return { minDistance, activeState };
@@ -3173,6 +3821,17 @@ export class BackroomsEngine {
         this.jumpscareLight.intensity = 0;
       }
 
+      // 3. Submerged Crimson Shark fin gliding briefly across the far diorama hall
+      if (cycle >= 10.5 && cycle <= 15.0) {
+        const sp = (cycle - 10.5) / 4.5;
+        const sharkX = THREE.MathUtils.lerp(6.8, -6.8, sp);
+        this.sharkRig.root.position.set(sharkX, 0, -21.8);
+        this.sharkRig.root.rotation.y = -Math.PI / 2;
+        animateCrimsonShark(this.sharkRig, t, 2.4, 1.0, 0, false, camX, camY, camZ);
+      } else {
+        this.sharkRig.root.position.set(16.0, 0, -21.8);
+      }
+
       this.flashlight.intensity = 0;
       this.volumetricBeam.visible = false;
       this.updateNearestCeilingLights(t);
@@ -3219,17 +3878,27 @@ export class BackroomsEngine {
       this.updateFlashlight(delta, sprinting);
       this.currentFlicker = this.updateNearestCeilingLights(this.totalRuntime);
       this.updateScavengingAndExit(delta);
+      this.updateDynamicObstacles(delta);
 
       const eelDist = this.updateLeviathanEelAI(delta, moving);
       const nurseDist = this.updateTwistedNurseAI(delta, sprinting, moving);
-      const minMonsterDist = Math.min(eelDist, nurseDist);
+      const sharkDist = this.updateCrimsonSharkAI(delta);
+      const minMonsterDist = Math.min(eelDist, nurseDist, sharkDist);
+
+      let minChaseDist = Infinity;
+      if (this.eelState === 'chase') minChaseDist = Math.min(minChaseDist, eelDist);
+      if (this.nurseState === 'chase') minChaseDist = Math.min(minChaseDist, nurseDist);
+      if (this.sharkState === 'breaching') minChaseDist = Math.min(minChaseDist, sharkDist);
+
+      const isChasing = minChaseDist < Infinity;
+      this.chaseProximity = isChasing ? Math.max(0, 1 - minChaseDist / 18) : 0;
+      this.chaseElectromagnetic = isChasing ? Math.max(0, 1 - minChaseDist / 12) : 0;
 
       this.updateParticles(delta);
-      this.updatePsychologicalEvents(delta, minMonsterDist);
+      this.updatePsychologicalEvents(delta, minMonsterDist, moving);
       this.syncAudioListener();
 
       const proximityIntensity = Math.max(0, 1 - minMonsterDist / 22);
-      const isChasing = this.eelState === 'chase' || this.nurseState === 'chase';
 
       if (proximityIntensity > 0.22 || !this.flashlightOn) {
         this.sanity = Math.max(
@@ -3248,12 +3917,15 @@ export class BackroomsEngine {
         this.exhausted,
         this.stamina < 22,
         this.phantomDreadSwell,
-        this.sanity
+        this.sanity,
+        this.chaseProximity
       );
 
       const activeState: EntityAlertState = isChasing
         ? 'chase'
-        : this.eelState === 'investigate' || this.nurseState === 'investigate'
+        : this.eelState === 'investigate' ||
+            this.nurseState === 'investigate' ||
+            this.sharkState === 'breach_windup'
           ? 'investigate'
           : 'patrol';
       postDistortion = this.getDistortionLevel(minMonsterDist, activeState);
@@ -3376,7 +4048,9 @@ export class BackroomsEngine {
     this.itemBuilder.dispose();
     this.eelRig.dispose();
     this.nurseRig.dispose();
+    this.sharkRig.dispose();
     this.phantomRig.dispose();
+    this.peripheralGhostRig.dispose();
     this.grabHandsRig.dispose();
     this.textures.dispose();
     this.audio.dispose();

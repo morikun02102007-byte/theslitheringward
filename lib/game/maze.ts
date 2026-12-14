@@ -58,12 +58,22 @@ export interface MoonlightWindowPlacement {
   rotY: number;
 }
 
+export interface MirrorPlacement {
+  x: number;
+  z: number;
+  rotationY: number;
+  nx: number;
+  nz: number;
+  kind: 'shark' | 'nurse';
+}
+
 export interface MazeData {
   size: number;
   grid: CellType[][];
   playerStart: WorldPoint;
   eelStart: WorldPoint;
   nurseStart: WorldPoint;
+  sharkStart: WorldPoint;
   worldItems: WorldItemPlacement[];
   exitCell: GridCoord;
   exitWorldPos: WorldPoint;
@@ -74,6 +84,7 @@ export interface MazeData {
   props: HospitalPropPlacement[];
   wardSigns: WardSignPlacement[];
   wallPosters: WallPosterPlacement[];
+  mirrors: MirrorPlacement[];
 }
 
 export function gridToWorld(gx: number, gz: number): WorldPoint {
@@ -510,6 +521,19 @@ export function generateMaze(totalKeys = 5, difficulty: DifficultyMode = 'normal
       ? wardSpawnCandidates[Math.floor(Math.random() * wardSpawnCandidates.length)]
       : { gx: 18, gz: 23 };
 
+  // Monster 3 (Crimson Human-Headed Great White Shark): patrols deep cross-corridors & west/east wings
+  const sharkSpawnCandidates: GridCoord[] = [
+    { gx: 4, gz: 13 },
+    { gx: 22, gz: 13 },
+    { gx: 4, gz: 19 },
+    { gx: 22, gz: 19 },
+    { gx: 13, gz: 21 },
+  ].filter((c) => distFromStart[c.gz][c.gx] >= 16);
+  const sharkCoord =
+    sharkSpawnCandidates.length > 0
+      ? sharkSpawnCandidates[Math.floor(Math.random() * sharkSpawnCandidates.length)]
+      : { gx: 4, gz: 19 };
+
   // 8. Overhead Cold Fluorescent Tubes (ONLY ~20% active light pools, 80% dead!) & Exposed Ceiling Pipes
   const fluorescentCells: FluorescentPlacement[] = [];
   const pipeSegments: { x: number; z: number; rotY: number }[] = [];
@@ -636,12 +660,56 @@ export function generateMaze(totalKeys = 5, difficulty: DifficultyMode = 'normal
     });
   }
 
+  // 12. Dirty Cracked Hospital Wall Mirrors / Dark Observation Glass (for reflection scares)
+  const mirrorSpecs: {
+    gx: number;
+    gz: number;
+    wallDx: number;
+    wallDz: number;
+    rotationY: number;
+    kind: 'shark' | 'nurse';
+  }[] = [
+    { gx: 13, gz: 6, wallDx: 1, wallDz: 0, rotationY: -Math.PI / 2, kind: 'shark' },
+    { gx: 7, gz: 7, wallDx: 0, wallDz: 1, rotationY: Math.PI, kind: 'nurse' },
+    { gx: 17, gz: 7, wallDx: 0, wallDz: 1, rotationY: Math.PI, kind: 'shark' },
+    { gx: 4, gz: 12, wallDx: -1, wallDz: 0, rotationY: Math.PI / 2, kind: 'nurse' },
+    { gx: 22, gz: 12, wallDx: 1, wallDz: 0, rotationY: -Math.PI / 2, kind: 'shark' },
+    { gx: 13, gz: 16, wallDx: -1, wallDz: 0, rotationY: Math.PI / 2, kind: 'shark' },
+    { gx: 11, gz: 19, wallDx: 0, wallDz: 1, rotationY: Math.PI, kind: 'nurse' },
+    { gx: 19, gz: 19, wallDx: 0, wallDz: 1, rotationY: Math.PI, kind: 'shark' },
+  ];
+
+  const mirrors: MirrorPlacement[] = [];
+  for (const ms of mirrorSpecs) {
+    if (ms.gx === exitCell.gx && ms.gz === exitCell.gz) continue;
+    if (grid[ms.gz][ms.gx] !== 0) continue;
+    if (grid[ms.gz + ms.wallDz]?.[ms.gx + ms.wallDx] !== 1) continue;
+
+    const wp = gridToWorld(ms.gx, ms.gz);
+    const mx = wp.x + ms.wallDx * (CELL_SIZE * 0.484);
+    const mz = wp.z + ms.wallDz * (CELL_SIZE * 0.484);
+    const overlapsExisting =
+      wardSigns.some((s) => Math.hypot(s.x - mx, s.z - mz) < 1.3) ||
+      wallPosters.some((p) => Math.hypot(p.x - mx, p.z - mz) < 1.2);
+    if (overlapsExisting) continue;
+
+    mirrors.push({
+      x: mx,
+      z: mz,
+      rotationY: ms.rotationY,
+      nx: -ms.wallDx,
+      nz: -ms.wallDz,
+      kind: ms.kind,
+    });
+  }
+
   return {
     size,
     grid,
     playerStart: startWorld,
     eelStart: gridToWorld(eelCoord.gx, eelCoord.gz),
     nurseStart: gridToWorld(nurseCoord.gx, nurseCoord.gz),
+    sharkStart: gridToWorld(sharkCoord.gx, sharkCoord.gz),
     worldItems,
     exitCell,
     exitWorldPos,
@@ -652,6 +720,7 @@ export function generateMaze(totalKeys = 5, difficulty: DifficultyMode = 'normal
     props,
     wardSigns,
     wallPosters,
+    mirrors,
   };
 }
 
