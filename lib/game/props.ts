@@ -3,6 +3,7 @@ import {
   AmbulancePlacement,
   CHUNK_COUNT,
   getChunkCoords,
+  HospitalDoorPlacement,
   HospitalPropPlacement,
   MirrorPlacement,
   PineTreePlacement,
@@ -11,6 +12,19 @@ import {
 } from './maze';
 import { ensureAoUv1, ProceduralTextureSet } from './textures';
 import { GeneratorPlacement, PropCollider, WorldItemKind } from './types';
+
+export interface DoorInstance {
+  group: THREE.Group;
+  doorPivot: THREE.Group;
+  x: number;
+  z: number;
+  orientation: 'ns' | 'ew';
+  isOpen: boolean;
+  targetAngle: number;
+  currentAngle: number;
+  bashDelay: number;
+  doorCollider: PropCollider;
+}
 
 export interface WorldItemInstance {
   id: string;
@@ -29,6 +43,7 @@ export interface PowerGeneratorRig {
   x: number;
   z: number;
   lit: boolean;
+  leverAngle: number;
   group: THREE.Group;
   leverPivot: THREE.Group;
   statusBulbMat: THREE.MeshStandardMaterial;
@@ -45,6 +60,11 @@ export interface CompoundMainGateRig {
   ledUnlockedMat: THREE.MeshStandardMaterial;
   ledKeyGoldMat: THREE.MeshStandardMaterial;
   exitLight: THREE.PointLight;
+  floodLightL: THREE.SpotLight;
+  floodLightR: THREE.SpotLight;
+  floodBulbMat: THREE.MeshStandardMaterial;
+  gateLeftPivot: THREE.Group;
+  gateRightPivot: THREE.Group;
   gateLeft: THREE.Mesh;
   gateRight: THREE.Mesh;
   dispose: () => void;
@@ -303,6 +323,26 @@ export function buildHospitalProps(
     })
   );
 
+  const contactShadowGeo = trackGeo(new THREE.PlaneGeometry(1, 1));
+  contactShadowGeo.rotateX(-Math.PI / 2);
+  const contactShadowMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: textures.contactShadowMap,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    })
+  );
+  const addShadowPlane = (parent: THREE.Group, sx: number, sz: number, y = 0.015) => {
+    const s = new THREE.Mesh(contactShadowGeo, contactShadowMat);
+    s.position.set(0, y, 0);
+    s.scale.set(sx, 1, sz);
+    parent.add(s);
+  };
+
   // Shared Geometries
   const bedLegGeo = trackGeo(new THREE.CylinderGeometry(0.03, 0.03, 0.45, 6));
   const bedFrameGeo = trackGeo(new THREE.BoxGeometry(1.06, 0.08, 2.08));
@@ -398,6 +438,7 @@ export function buildHospitalProps(
       blanket.castShadow = true;
       obj.add(blanket);
 
+      addShadowPlane(obj, 1.55, 2.55);
       colliders.push(makeRotatedAABB(p.x, p.z, 0.56, 1.08, p.rotationY, 1.12, true));
     } else if (p.kind === 'desk') {
       const base = new THREE.Mesh(deskBaseGeo, deskBodyMat);
@@ -423,6 +464,7 @@ export function buildHospitalProps(
       monitor.castShadow = true;
       obj.add(monitor);
 
+      addShadowPlane(obj, 2.55, 1.35);
       colliders.push(makeRotatedAABB(p.x, p.z, 1.12, 0.5, p.rotationY, 1.08, true));
     } else if (p.kind === 'wheelchair') {
       const wcRig = new THREE.Group();
@@ -456,6 +498,9 @@ export function buildHospitalProps(
       wheelR.rotation.y = Math.PI / 2;
       wheelR.position.set(0.31, -0.04, -0.05);
       wheelR.castShadow = true;
+      wcRig.add(wheelR);
+
+      addShadowPlane(obj, 1.05, 1.05);
       const cIdx = colliders.length;
       colliders.push(makeRotatedAABB(p.x, p.z, 0.44, 0.44, p.rotationY, 0.68, false));
       obstacles.push({
@@ -492,6 +537,9 @@ export function buildHospitalProps(
 
       const bag = new THREE.Mesh(ivBagGeo, salineBagMat);
       bag.position.set(0.12, 1.78, 0);
+      obj.add(bag);
+
+      addShadowPlane(obj, 0.72, 0.72);
       const cIdx = colliders.length;
       colliders.push(makeRotatedAABB(p.x, p.z, 0.24, 0.24, 0, 1.98, false));
       obstacles.push({
@@ -580,6 +628,7 @@ export function buildHospitalProps(
         currentAngle: restAngle,
       });
 
+      addShadowPlane(obj, 1.05, 0.92);
       colliders.push(makeRotatedAABB(p.x, p.z, 0.36, 0.32, p.rotationY, 2.04, true));
     } else if (p.kind === 'chair') {
       // Multi-part exam/waiting chair (movable during poltergeist scrapes)
@@ -618,6 +667,7 @@ export function buildHospitalProps(
       back.receiveShadow = true;
       obj.add(back);
 
+      addShadowPlane(obj, 0.78, 0.78);
       chairs.push({
         group: obj,
         baseX: p.x,
@@ -1382,12 +1432,30 @@ export function buildPowerGenerators(
   const leverArmGeo = trackGeo(new THREE.BoxGeometry(0.045, 0.34, 0.045));
   const bulbGeo = trackGeo(new THREE.SphereGeometry(0.075, 10, 8));
 
+  const shadowPlaneGeo = trackGeo(new THREE.PlaneGeometry(2.15, 1.55));
+  shadowPlaneGeo.rotateX(-Math.PI / 2);
+  const shadowPlaneMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: textures.contactShadowMap,
+      transparent: true,
+      opacity: 0.76,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    })
+  );
+
   const rigs: PowerGeneratorRig[] = [];
   const colliders: PropCollider[] = [];
 
   for (const p of placements) {
     const group = new THREE.Group();
     group.position.set(p.x, 0, p.z);
+
+    const shadow = new THREE.Mesh(shadowPlaneGeo, shadowPlaneMat);
+    shadow.position.set(0, 0.015, 0);
+    group.add(shadow);
 
     const body = new THREE.Mesh(bodyGeo, genMat);
     body.position.y = 0.68;
@@ -1404,9 +1472,10 @@ export function buildPowerGenerators(
     switchBox.position.set(0.35, 1.02, 0.51);
     group.add(switchBox);
 
+    const initialLeverAngle = p.lit ? -0.65 : 0.75;
     const leverPivot = new THREE.Group();
     leverPivot.position.set(0.35, 1.02, 0.58);
-    leverPivot.rotation.x = p.lit ? -0.65 : 0.75;
+    leverPivot.rotation.x = initialLeverAngle;
     const arm = new THREE.Mesh(leverArmGeo, darkMetalMat);
     arm.position.y = 0.15;
     leverPivot.add(arm);
@@ -1433,6 +1502,7 @@ export function buildPowerGenerators(
       x: p.x,
       z: p.z,
       lit: p.lit,
+      leverAngle: initialLeverAngle,
       group,
       leverPivot,
       statusBulbMat,
@@ -1536,17 +1606,67 @@ export function createCompoundMainGate(
   signFront.rotation.y = Math.PI;
   group.add(signFront);
 
-  // Iron Gate Leaves (with vertical bars visual silhouette)
+  // Iron Gate Leaves hinged at outer piers so they can swing open on escape!
+  const gateLeftPivot = new THREE.Group();
+  gateLeftPivot.position.set(-2.43, 0, 0);
+  group.add(gateLeftPivot);
+
+  const gateRightPivot = new THREE.Group();
+  gateRightPivot.position.set(2.43, 0, 0);
+  group.add(gateRightPivot);
+
   const gateLeafGeo = trackGeo(new THREE.BoxGeometry(2.42, 3.15, 0.14));
   const gateLeft = new THREE.Mesh(gateLeafGeo, ironMat);
-  gateLeft.position.set(-1.22, 1.58, 0);
+  gateLeft.position.set(1.21, 1.58, 0);
   gateLeft.castShadow = true;
-  group.add(gateLeft);
+  gateLeftPivot.add(gateLeft);
 
   const gateRight = new THREE.Mesh(gateLeafGeo, ironMat);
-  gateRight.position.set(1.22, 1.58, 0);
+  gateRight.position.set(-1.21, 1.58, 0);
   gateRight.castShadow = true;
-  group.add(gateRight);
+  gateRightPivot.add(gateRight);
+
+  // Twin Overhead Escape Floodlights (ignite during final escape sequence)
+  const floodBulbMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x1e2526,
+      emissive: 0xfff5d6,
+      emissiveIntensity: 0,
+      roughness: 0.2,
+    })
+  );
+  const floodHousingGeo = trackGeo(new THREE.BoxGeometry(0.42, 0.22, 0.28));
+  const floodBulbGeo = trackGeo(new THREE.PlaneGeometry(0.36, 0.16));
+
+  const floodTargetL = new THREE.Object3D();
+  floodTargetL.position.set(-1.5, 0, 5.5);
+  group.add(floodTargetL);
+
+  const floodTargetR = new THREE.Object3D();
+  floodTargetR.position.set(1.5, 0, 5.5);
+  group.add(floodTargetR);
+
+  const floodLightL = new THREE.SpotLight(0xfff2d2, 0, 34, Math.PI * 0.34, 0.55, 1.3);
+  floodLightL.position.set(-2.35, 3.88, -0.35);
+  floodLightL.target = floodTargetL;
+  group.add(floodLightL);
+
+  const floodLightR = new THREE.SpotLight(0xfff2d2, 0, 34, Math.PI * 0.34, 0.55, 1.3);
+  floodLightR.position.set(2.35, 3.88, -0.35);
+  floodLightR.target = floodTargetR;
+  group.add(floodLightR);
+
+  [-2.35, 2.35].forEach((fx) => {
+    const housing = new THREE.Mesh(floodHousingGeo, ironMat);
+    housing.position.set(fx, 4.02, -0.2);
+    housing.rotation.x = 0.42;
+    group.add(housing);
+
+    const lens = new THREE.Mesh(floodBulbGeo, floodBulbMat);
+    lens.position.set(fx, 3.96, -0.05);
+    lens.rotation.x = 0.42;
+    group.add(lens);
+  });
 
   // Status Box on Right Pier (3 Generator LEDs + 1 Master Key LED)
   const panel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.82, 0.18)), ironMat);
@@ -1579,6 +1699,11 @@ export function createCompoundMainGate(
     ledUnlockedMat,
     ledKeyGoldMat,
     exitLight,
+    floodLightL,
+    floodLightR,
+    floodBulbMat,
+    gateLeftPivot,
+    gateRightPivot,
     gateLeft,
     gateRight,
     dispose: () => {
@@ -1647,12 +1772,30 @@ export function buildOutdoorCompoundProps(
   const wheelGeo = trackGeo(new THREE.CylinderGeometry(0.36, 0.36, 0.24, 12));
   wheelGeo.rotateZ(Math.PI / 2);
 
+  const ambShadowGeo = trackGeo(new THREE.PlaneGeometry(3.2, 5.2));
+  ambShadowGeo.rotateX(-Math.PI / 2);
+  const outdoorShadowMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: textures.contactShadowMap,
+      transparent: true,
+      opacity: 0.74,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    })
+  );
+
   for (const amb of ambulances) {
     const { cx, cz } = getChunkCoords(amb.x, amb.z);
     const parent = chunkGroups[cz][cx];
     const g = new THREE.Group();
     g.position.set(amb.x, 0, amb.z);
     g.rotation.y = amb.rotY;
+
+    const ambShadow = new THREE.Mesh(ambShadowGeo, outdoorShadowMat);
+    ambShadow.position.set(0, 0.018, -0.15);
+    g.add(ambShadow);
 
     // Front Engine/Driver Cab (-Z in local space)
     const cab = new THREE.Mesh(cabGeo, ambBodyMat);
@@ -1733,7 +1876,7 @@ export function buildOutdoorCompoundProps(
     });
   }
 
-  // 2. Instanced Dead Pine Trees per Chunk
+  // 2. Instanced Dead Pine Trees per Chunk (plus grounded radial contact shadow discs)
   const trunkMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: textures.barkMap,
@@ -1752,6 +1895,8 @@ export function buildOutdoorCompoundProps(
   const cone1Geo = trackGeo(new THREE.ConeGeometry(1.75, 2.6, 7));
   const cone2Geo = trackGeo(new THREE.ConeGeometry(1.35, 2.3, 7));
   const cone3Geo = trackGeo(new THREE.ConeGeometry(0.9, 1.9, 7));
+  const treeShadowGeo = trackGeo(new THREE.PlaneGeometry(3.2, 3.2));
+  treeShadowGeo.rotateX(-Math.PI / 2);
 
   const treesByChunk: PineTreePlacement[][][] = Array.from({ length: CHUNK_COUNT }, () =>
     Array.from({ length: CHUNK_COUNT }, () => [])
@@ -1779,6 +1924,7 @@ export function buildOutdoorCompoundProps(
       const c1Inst = new THREE.InstancedMesh(cone1Geo, foliageMat, list.length);
       const c2Inst = new THREE.InstancedMesh(cone2Geo, foliageMat, list.length);
       const c3Inst = new THREE.InstancedMesh(cone3Geo, foliageMat, list.length);
+      const shadowInst = new THREE.InstancedMesh(treeShadowGeo, outdoorShadowMat, list.length);
 
       list.forEach((tree, idx) => {
         dummy.position.set(tree.x, 2.2 * tree.scale, tree.z);
@@ -1798,13 +1944,20 @@ export function buildOutdoorCompoundProps(
         dummy.position.set(tree.x, 6.1 * tree.scale, tree.z);
         dummy.updateMatrix();
         c3Inst.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(tree.x, 0.018, tree.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(tree.scale);
+        dummy.updateMatrix();
+        shadowInst.setMatrixAt(idx, dummy.matrix);
       });
 
       trunkInst.instanceMatrix.needsUpdate = true;
       c1Inst.instanceMatrix.needsUpdate = true;
       c2Inst.instanceMatrix.needsUpdate = true;
       c3Inst.instanceMatrix.needsUpdate = true;
-      parent.add(trunkInst, c1Inst, c2Inst, c3Inst);
+      shadowInst.instanceMatrix.needsUpdate = true;
+      parent.add(shadowInst, trunkInst, c1Inst, c2Inst, c3Inst);
     }
   }
 
@@ -1867,6 +2020,217 @@ export function buildOutdoorCompoundProps(
     collidersByChunk,
     ambulanceHideZones,
     lampLights,
+    dispose: () => {
+      geometries.forEach((g) => g.dispose());
+      materials.forEach((m) => m.dispose());
+    },
+  };
+}
+
+/**
+ * Builds physical hinged Hospital Ward Doors with steel jambs, wired observation glass,
+ * distressed door leaf PBR textures, and live collision / sight-occlusion AABBs.
+ */
+export function buildHospitalDoors(
+  placements: HospitalDoorPlacement[],
+  textures: ProceduralTextureSet
+): {
+  group: THREE.Group;
+  doors: DoorInstance[];
+  colliders: PropCollider[];
+  dispose: () => void;
+} {
+  const group = new THREE.Group();
+  const doors: DoorInstance[] = [];
+  const colliders: PropCollider[] = [];
+  const geometries: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    ensureAoUv1(g);
+    geometries.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    materials.push(m);
+    return m;
+  };
+
+  const wallBulkheadMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: textures.wallMap,
+      normalMap: textures.wallNormal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: 0.88,
+      metalness: 0.04,
+    })
+  );
+  const frameSteelMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x1c2421,
+      roughness: 0.45,
+      metalness: 0.78,
+    })
+  );
+  const doorLeafMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      map: textures.doorMap,
+      normalMap: textures.doorNormal,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      roughnessMap: textures.doorRoughness,
+      roughness: 0.85,
+      metalness: 0.14,
+      clearcoat: 0.18,
+      clearcoatRoughness: 0.4,
+    })
+  );
+  const wiredGlassMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x7a9290,
+      roughness: 0.18,
+      metalness: 0.1,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  const handleChromeMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xc2c9c7,
+      roughness: 0.24,
+      metalness: 0.88,
+    })
+  );
+
+  const sidePanelGeo = trackGeo(new THREE.BoxGeometry(1.1, 3.9, 0.22));
+  const headerGeo = trackGeo(new THREE.BoxGeometry(4.0, 1.22, 0.22));
+  const jambPostGeo = trackGeo(new THREE.BoxGeometry(0.08, 2.68, 0.26));
+  const jambLintelGeo = trackGeo(new THREE.BoxGeometry(1.92, 0.09, 0.26));
+
+  // Hinged door leaf sections around inset observation window (total leaf width = 1.76m, height = 2.66m)
+  const lowerLeafGeo = trackGeo(new THREE.BoxGeometry(1.76, 1.56, 0.07));
+  const upperLeafGeo = trackGeo(new THREE.BoxGeometry(1.76, 0.36, 0.07));
+  const stileLeftGeo = trackGeo(new THREE.BoxGeometry(0.56, 0.74, 0.07));
+  const stileRightGeo = trackGeo(new THREE.BoxGeometry(0.56, 0.74, 0.07));
+  const glassGeo = trackGeo(new THREE.PlaneGeometry(0.64, 0.74));
+  const handleGeo = trackGeo(new THREE.BoxGeometry(0.16, 0.032, 0.13));
+
+  for (const p of placements) {
+    const obj = new THREE.Group();
+    obj.position.set(p.x, 0, p.z);
+    const rotY = p.orientation === 'ew' ? Math.PI / 2 : 0;
+    obj.rotation.y = rotY;
+
+    // Left & right corridor bulkhead wall panels framing a 1.8m central doorway
+    const sideL = new THREE.Mesh(sidePanelGeo, wallBulkheadMat);
+    sideL.position.set(-1.45, 1.95, 0);
+    sideL.castShadow = true;
+    sideL.receiveShadow = true;
+    obj.add(sideL);
+
+    const sideR = new THREE.Mesh(sidePanelGeo, wallBulkheadMat);
+    sideR.position.set(1.45, 1.95, 0);
+    sideR.castShadow = true;
+    sideR.receiveShadow = true;
+    obj.add(sideR);
+
+    const header = new THREE.Mesh(headerGeo, wallBulkheadMat);
+    header.position.set(0, 3.29, 0);
+    header.castShadow = true;
+    header.receiveShadow = true;
+    obj.add(header);
+
+    // Steel door frame jambs
+    const jambL = new THREE.Mesh(jambPostGeo, frameSteelMat);
+    jambL.position.set(-0.92, 1.34, 0);
+    obj.add(jambL);
+
+    const jambR = new THREE.Mesh(jambPostGeo, frameSteelMat);
+    jambR.position.set(0.92, 1.34, 0);
+    obj.add(jambR);
+
+    const lintel = new THREE.Mesh(jambLintelGeo, frameSteelMat);
+    lintel.position.set(0, 2.68, 0);
+    obj.add(lintel);
+
+    // Hinged door pivot at left jamb
+    const initialAngle = p.initialOpen ? 1.52 : p.ajar ? 0.24 : 0;
+    const doorPivot = new THREE.Group();
+    doorPivot.position.set(-0.88, 0, 0);
+    doorPivot.rotation.y = initialAngle;
+    obj.add(doorPivot);
+
+    const lowerPanel = new THREE.Mesh(lowerLeafGeo, doorLeafMat);
+    lowerPanel.position.set(0.88, 0.78, 0);
+    lowerPanel.castShadow = true;
+    lowerPanel.receiveShadow = true;
+    doorPivot.add(lowerPanel);
+
+    const upperPanel = new THREE.Mesh(upperLeafGeo, doorLeafMat);
+    upperPanel.position.set(0.88, 2.48, 0);
+    upperPanel.castShadow = true;
+    doorPivot.add(upperPanel);
+
+    const stileL = new THREE.Mesh(stileLeftGeo, doorLeafMat);
+    stileL.position.set(0.28, 1.93, 0);
+    stileL.castShadow = true;
+    doorPivot.add(stileL);
+
+    const stileR = new THREE.Mesh(stileRightGeo, doorLeafMat);
+    stileR.position.set(1.48, 1.93, 0);
+    stileR.castShadow = true;
+    doorPivot.add(stileR);
+
+    const windowPane = new THREE.Mesh(glassGeo, wiredGlassMat);
+    windowPane.position.set(0.88, 1.93, 0);
+    doorPivot.add(windowPane);
+
+    const handle = new THREE.Mesh(handleGeo, handleChromeMat);
+    handle.position.set(1.58, 1.06, 0);
+    doorPivot.add(handle);
+
+    group.add(obj);
+
+    // Permanent side bulkhead colliders
+    colliders.push(
+      p.orientation === 'ns'
+        ? { minX: p.x - 2.0, maxX: p.x - 0.9, minZ: p.z - 0.14, maxZ: p.z + 0.14, height: 3.9, blocksSight: true }
+        : { minX: p.x - 0.14, maxX: p.x + 0.14, minZ: p.z - 2.0, maxZ: p.z - 0.9, height: 3.9, blocksSight: true }
+    );
+    colliders.push(
+      p.orientation === 'ns'
+        ? { minX: p.x + 0.9, maxX: p.x + 2.0, minZ: p.z - 0.14, maxZ: p.z + 0.14, height: 3.9, blocksSight: true }
+        : { minX: p.x - 0.14, maxX: p.x + 0.14, minZ: p.z + 0.9, maxZ: p.z + 2.0, height: 3.9, blocksSight: true }
+    );
+
+    // Live mutable door leaf collider
+    const isInitiallyOpen = Math.abs(initialAngle) > 0.75;
+    const doorCollider: PropCollider = isInitiallyOpen
+      ? { minX: p.x - 0.05, maxX: p.x - 0.04, minZ: p.z - 0.05, maxZ: p.z - 0.04, height: 0, blocksSight: false, isDoor: true }
+      : p.orientation === 'ns'
+        ? { minX: p.x - 0.9, maxX: p.x + 0.9, minZ: p.z - 0.11, maxZ: p.z + 0.11, height: 2.68, blocksSight: Math.abs(initialAngle) <= 0.35, isDoor: true }
+        : { minX: p.x - 0.11, maxX: p.x + 0.11, minZ: p.z - 0.9, maxZ: p.z + 0.9, height: 2.68, blocksSight: Math.abs(initialAngle) <= 0.35, isDoor: true };
+    colliders.push(doorCollider);
+
+    doors.push({
+      group: obj,
+      doorPivot,
+      x: p.x,
+      z: p.z,
+      orientation: p.orientation,
+      isOpen: isInitiallyOpen,
+      targetAngle: initialAngle,
+      currentAngle: initialAngle,
+      bashDelay: 0,
+      doorCollider,
+    });
+  }
+
+  return {
+    group,
+    doors,
+    colliders,
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());

@@ -3,17 +3,22 @@ import { PointerLockControls } from 'three/addons/controls/PointerLockControls.j
 import { BackroomsAudio } from './audio';
 import {
   animateCrimsonShark,
+  animateFirstPersonHandsRig,
   animateLeviathanEel,
   animatePaperMapRig,
   animatePeripheralGhost,
   animateTwistedNurse,
   createCrimsonShark,
+  createFirstPersonHandsRig,
   createJumpscareGrabHands,
   createLeviathanEel,
   createPaperMapRig,
   createPeripheralGhost,
   createTwistedNurse,
   CrimsonSharkRig,
+  FirstPersonHandsRig,
+  FirstPersonHeldKind,
+  FirstPersonInteractKind,
   JumpscareGrabHandsRig,
   LeviathanEelRig,
   PaperMapRig,
@@ -46,6 +51,7 @@ import { I18N } from './i18n';
 import { CinemaPostProcessor } from './postprocessing';
 import {
   AmbulanceHideZone,
+  buildHospitalDoors,
   buildHospitalProps,
   buildOutdoorCompoundProps,
   buildPowerGenerators,
@@ -54,6 +60,7 @@ import {
   createCompoundMainGate,
   createExitDoor,
   createWorldItemBuilder,
+  DoorInstance,
   DynamicObstacle,
   ExitDoorRig,
   LockerInstance,
@@ -186,11 +193,13 @@ export class BackroomsEngine {
   private exitDoorRig: ExitDoorRig | null = null;
   private mainGateRig: CompoundMainGateRig | null = null;
   private generatorRigs: PowerGeneratorRig[] = [];
+  private doors: DoorInstance[] = [];
   private propsDisposer: (() => void) | null = null;
+  private doorsDisposer: (() => void) | null = null;
   private generatorDisposer: (() => void) | null = null;
   private outdoorDisposer: (() => void) | null = null;
 
-  // Triple Monsters + Phantoms + Jumpscare Lens Grab Hands + Handheld Paper Map
+  // Triple Monsters + Phantoms + Jumpscare Lens Grab Hands + Handheld Paper Map + 1st-Person Hands
   private eelRig: LeviathanEelRig;
   private nurseRig: TwistedNurseRig;
   private sharkRig: CrimsonSharkRig;
@@ -198,6 +207,7 @@ export class BackroomsEngine {
   private peripheralGhostRig: PeripheralGhostRig;
   private grabHandsRig: JumpscareGrabHandsRig;
   private paperMapRig: PaperMapRig;
+  private firstPersonHandsRig: FirstPersonHandsRig;
 
   // Lighting, Environment IBL, Volumetric God-Rays, Beam-Lit Dust & Nurse Sparks
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
@@ -244,6 +254,8 @@ export class BackroomsEngine {
   private graphicsQuality: GraphicsQuality = 'ultra';
   private transitionTimer = 0;
   private transitionFade = 0;
+  private escapeTimer = 0;
+  private escapeWhiteFade = 0;
   private wakeFadeTimer = 0;
   private keys = new Set<string>();
   private playerPos = new THREE.Vector3();
@@ -256,6 +268,25 @@ export class BackroomsEngine {
   private bobPhase = 0;
   private prevStepSin = 0;
   private eelTremorIntensity = 0;
+
+  // First-person held item sway & interaction choreography
+  private fpInteractTimer = 0;
+  private fpInteractDuration = 0.34;
+  private fpInteractKind: FirstPersonInteractKind = 'none';
+  private fpHeldKind: FirstPersonHeldKind = 'none';
+  private fpEquipAmount = 1;
+  private lookSwayX = 0;
+  private lookSwayY = 0;
+  private prevCamYaw = Math.PI;
+  private prevCamPitch = 0;
+  private cameraInteractDip = 0;
+
+  // Smooth Atmosphere Interpolation Targets
+  private targetAmbientIntensity = 0.14;
+  private targetHemiIntensity = 0.22;
+  private targetFogDensity = 0.092;
+  private targetFogColor = new THREE.Color(0x090e16);
+  private targetExposure = 1.08;
 
   // Scavenging & Minimalist Inventory State (Starts Empty-Handed!)
   private hasFlashlight = false;
@@ -276,6 +307,7 @@ export class BackroomsEngine {
   private mapRedrawTimer = 0;
   private interactTarget: WorldItemInstance | null = null;
   private interactGenerator: PowerGeneratorRig | null = null;
+  private interactDoor: DoorInstance | null = null;
   private interactGate = false;
   private interactPrompt: string | null = null;
 
@@ -469,7 +501,7 @@ export class BackroomsEngine {
 
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
+    this.renderer.toneMappingExposure = 1.08;
     const maxDpr =
       this.graphicsQuality === 'performance'
         ? 1
@@ -755,6 +787,9 @@ export class BackroomsEngine {
     this.paperMapRig = createPaperMapRig(this.textures);
     this.camera.add(this.paperMapRig.root);
 
+    this.firstPersonHandsRig = createFirstPersonHandsRig(this.textures);
+    this.camera.add(this.firstPersonHandsRig.root);
+
     // 9. Build initial 300m Open Compound
     this.buildNewLevel();
 
@@ -944,6 +979,7 @@ export class BackroomsEngine {
     this.generatorColliders = [];
     this.ambulanceHideZones = [];
     this.generatorRigs = [];
+    this.doors = [];
     this.worldItems = [];
     this.thrownProjectiles = [];
     this.activeLitFlares = [];
@@ -961,6 +997,10 @@ export class BackroomsEngine {
     if (this.propsDisposer) {
       this.propsDisposer();
       this.propsDisposer = null;
+    }
+    if (this.doorsDisposer) {
+      this.doorsDisposer();
+      this.doorsDisposer = null;
     }
     if (this.generatorDisposer) {
       this.generatorDisposer();
@@ -984,7 +1024,7 @@ export class BackroomsEngine {
     this.clearMazeGroup();
     this.mazeData = generateMaze(TOTAL_KEYS, this.difficulty, seedOverride);
     this.currentZone = 'hospital';
-    this.applyDifficultyAtmosphere();
+    this.applyDifficultyAtmosphere(true);
 
     // 0. Create 6 x 6 Spatial World Chunks (50m x 50m each)
     this.worldChunks = Array.from({ length: CHUNK_COUNT }, () =>
@@ -1523,6 +1563,12 @@ export class BackroomsEngine {
     this.mirrors = propsBuilt.mirrors;
     this.propsDisposer = propsBuilt.dispose;
 
+    const doorsBuilt = buildHospitalDoors(this.mazeData.hospitalDoors, this.textures);
+    this.mazeGroup.add(doorsBuilt.group);
+    this.doors = doorsBuilt.doors;
+    this.doorsDisposer = doorsBuilt.dispose;
+    this.baseHospitalColliders.push(...doorsBuilt.colliders);
+
     // 6b. Build 3 Power Generators & Outdoor Compound Props (115 Ambulances, Pine Trees, Streetlamps)
     const genBuilt = buildPowerGenerators(this.mazeData.generators, this.textures);
     this.generatorRigs = genBuilt.rigs;
@@ -1615,8 +1661,20 @@ export class BackroomsEngine {
     this.mapRedrawTimer = 0;
     this.interactTarget = null;
     this.interactGenerator = null;
+    this.interactDoor = null;
     this.interactGate = false;
     this.interactPrompt = null;
+    this.escapeTimer = 0;
+    this.escapeWhiteFade = 0;
+    this.fpInteractTimer = 0;
+    this.fpInteractKind = 'none';
+    this.fpHeldKind = 'none';
+    this.fpEquipAmount = 1;
+    this.lookSwayX = 0;
+    this.lookSwayY = 0;
+    this.prevCamYaw = Math.PI;
+    this.prevCamPitch = 0;
+    this.cameraInteractDip = 0;
     this.flashlight.intensity = 0;
     this.volumetricBeam.visible = false;
     this.curfewActive = false;
@@ -1858,8 +1916,10 @@ export class BackroomsEngine {
       this.currentEyeHeight = this.crouching ? CROUCH_EYE_HEIGHT : STAND_EYE_HEIGHT;
       this.camera.position.copy(this.playerPos);
       this.camera.rotation.set(0, Number(data.playerYaw) || Math.PI, 0, 'YXZ');
+      this.prevCamYaw = this.camera.rotation.y;
+      this.prevCamPitch = this.camera.rotation.x;
       this.currentZone = getZoneAtWorld(this.playerPos.x, this.playerPos.z);
-      this.applyDifficultyAtmosphere();
+      this.applyDifficultyAtmosphere(true);
       this.updateChunkStreaming(true);
 
       this.hasFlashlight = Boolean(data.hasFlashlight);
@@ -1895,6 +1955,7 @@ export class BackroomsEngine {
         }
         if (isLit) {
           litCount++;
+          gen.leverAngle = -0.65;
           gen.leverPivot.rotation.x = -0.65;
           gen.statusBulbMat.color.setHex(0x22c55e);
           gen.statusBulbMat.emissive.setHex(0x4ade80);
@@ -2004,7 +2065,7 @@ export class BackroomsEngine {
   }
 
   public applyTouchLook(deltaX: number, deltaY: number): void {
-    if (this.phase !== 'playing') return;
+    if (this.phase !== 'playing' && this.phase !== 'escaping') return;
     const lookScale = 0.0042 * this.sensitivity;
     this.camera.rotation.order = 'YXZ';
     this.camera.rotation.y -= deltaX * lookScale;
@@ -2116,9 +2177,21 @@ export class BackroomsEngine {
     this.phantomFlickerTimer = 0;
     this.phantomDreadSwell = 0;
     this.audio.playSedativeUse();
+    this.triggerFpInteract('sedative', 0.46, 0.1);
     this.setPrompt(tPrompts.sedativeUsed, 2.8);
     this.saveProgress();
     this.emitHud();
+  }
+
+  private triggerFpInteract(
+    kind: FirstPersonInteractKind,
+    duration = 0.34,
+    dip = 0.2
+  ): void {
+    this.fpInteractKind = kind;
+    this.fpInteractDuration = duration;
+    this.fpInteractTimer = duration;
+    this.cameraInteractDip = Math.max(this.cameraInteractDip, dip);
   }
 
   public toggleMap(): void {
@@ -2153,7 +2226,6 @@ export class BackroomsEngine {
         return;
       }
       gen.lit = true;
-      gen.leverPivot.rotation.x = -0.65;
       gen.statusBulbMat.color.setHex(0x22c55e);
       gen.statusBulbMat.emissive.setHex(0x4ade80);
       gen.light.color.setHex(0x4ade80);
@@ -2166,7 +2238,9 @@ export class BackroomsEngine {
         this.mainGateRig.generatorLeds[gen.index - 1].material = this.mainGateRig.ledUnlockedMat;
       }
 
+      this.audio.playLeverPull(gen.x, 1.15, gen.z);
       this.audio.playGeneratorStart(gen.x, 1.2, gen.z);
+      this.triggerFpInteract('lever', 0.42, 0.24);
       this.spawnBoneSawSparks(gen.x, 1.15, gen.z, 12);
       this.alertEelToSound(gen.x, gen.z, 46);
       this.alertNurseToSound(gen.x, gen.z, 40, true);
@@ -2193,11 +2267,7 @@ export class BackroomsEngine {
     // 2. Check South Compound Main Gate Interaction
     if (this.interactGate) {
       if (this.exitUnlocked) {
-        if (this.mainGateRig) {
-          this.mainGateRig.gateLeft.position.x = -2.25;
-          this.mainGateRig.gateRight.position.x = 2.25;
-        }
-        this.completeEscape();
+        this.beginEscapeSequence();
       } else {
         this.setPrompt(
           tPrompts.elevatorLocked(TOTAL_GENERATORS - this.keysCollected, this.hasMasterKey),
@@ -2207,7 +2277,25 @@ export class BackroomsEngine {
       return;
     }
 
-    // 3. Check Scavengable World Item Interaction
+    // 3. Check Physical Hinged Hospital Ward Door Interaction
+    if (this.interactDoor) {
+      const door = this.interactDoor;
+      door.isOpen = !door.isOpen;
+      door.targetAngle = door.isOpen ? 1.52 : 0;
+      const speedMag = Math.hypot(this.playerVel.x, this.playerVel.y);
+      const isSlam = !door.isOpen && speedMag > 4.2;
+      this.audio.playDoorCreak(door.x, 1.35, door.z, door.isOpen, isSlam);
+      this.triggerFpInteract('door', 0.3, 0.14);
+      if (isSlam) {
+        this.alertNurseToSound(door.x, door.z, 24, true);
+        this.alertEelToSound(door.x, door.z, 20);
+      }
+      this.interactPrompt = door.isOpen ? tPrompts.closeDoorPrompt : tPrompts.openDoorPrompt;
+      this.emitHud();
+      return;
+    }
+
+    // 4. Check Scavengable World Item Interaction
     if (!this.interactTarget) return;
     const item = this.interactTarget;
     if (item.collected) return;
@@ -2216,6 +2304,7 @@ export class BackroomsEngine {
     if (item.id) this.collectedItemIds.add(item.id);
     item.floatingPart.visible = false;
     if (item.glintLight) item.glintLight.intensity = 0;
+    this.triggerFpInteract('pickup', 0.32, 0.22);
 
     if (item.kind === 'flashlight') {
       this.hasFlashlight = true;
@@ -2265,8 +2354,49 @@ export class BackroomsEngine {
     this.emitHud();
   }
 
+  private beginEscapeSequence(): void {
+    if (this.phase === 'escaping' || this.phase === 'escaped') return;
+    this.phase = 'escaping';
+    this.escapeTimer = 0;
+    this.escapeWhiteFade = 0;
+    this.inventoryOpen = false;
+    this.mapOpen = false;
+    this.interactTarget = null;
+    this.interactGenerator = null;
+    this.interactDoor = null;
+    this.interactGate = false;
+    this.interactPrompt = null;
+    this.audio.setInventoryMuffled(false);
+
+    if (this.mainGateRig) {
+      this.mainGateRig.floodLightL.intensity = 15.0;
+      this.mainGateRig.floodLightR.intensity = 15.0;
+      this.mainGateRig.floodBulbMat.emissiveIntensity = 3.8;
+    }
+
+    this.audio.playEscapeSiren();
+    this.setPrompt(I18N[this.language].prompts.escapeSprintNow, 5.0);
+
+    // Rally all 3 monsters just behind the player in the South Yard for a cinematic pursuit
+    const ex = this.mazeData.exitWorldPos;
+    this.eelPos.set(ex.x - 4.5, 0, ex.z - 15.5);
+    this.eelState = 'chase';
+    this.eelTarget = { x: ex.x, z: ex.z };
+    this.nursePos.set(ex.x + 4.0, 0, ex.z - 13.5);
+    this.nurseState = 'chase';
+    this.nurseTarget = { x: ex.x, z: ex.z };
+    this.sharkPos.set(ex.x, 0, ex.z - 17.5);
+    this.sharkState = 'breaching';
+    this.sharkStateTimer = 5.0;
+    this.sharkSubmergeAmount = 0;
+    this.sharkTarget = { x: ex.x, z: ex.z };
+
+    this.emitHud();
+  }
+
   private completeEscape(): void {
     this.phase = 'escaped';
+    this.escapeWhiteFade = 1;
     this.clearSavedProgress();
     if (document.pointerLockElement === this.renderer.domElement) {
       document.exitPointerLock();
@@ -2277,7 +2407,7 @@ export class BackroomsEngine {
         window.localStorage.setItem(BEST_TIME_KEY, String(this.elapsedSeconds));
       }
     }
-    this.audio.updateAmbience(false, 1, 0, false, false, false, 0, 100);
+    this.audio.updateAmbience(false, 1, 0, false, false, false, 0, 100, 0, true);
     this.emitHud();
   }
 
@@ -2311,6 +2441,7 @@ export class BackroomsEngine {
   }
 
   private launchProjectile(kind: 'bottle' | 'eraser' | 'flare'): void {
+    this.triggerFpInteract('throw', 0.3, 0.12);
     this.camera.getWorldDirection(_forward);
     const mesh = this.itemBuilder.createThrowableMesh(kind);
     const startPos = new THREE.Vector3()
@@ -2518,6 +2649,8 @@ export class BackroomsEngine {
     this.phase = 'menu';
     this.transitionTimer = 0;
     this.transitionFade = 0;
+    this.escapeTimer = 0;
+    this.escapeWhiteFade = 0;
     this.wakeFadeTimer = 0;
     this.camera.fov = 72;
     this.camera.updateProjectionMatrix();
@@ -2613,29 +2746,49 @@ export class BackroomsEngine {
     this.emitHud();
   }
 
-  private applyDifficultyAtmosphere(): void {
+  private applyDifficultyAtmosphere(immediate = false): void {
     const isNightmare = this.difficulty === 'nightmare';
     const isMenu = this.phase === 'menu' || this.phase === 'starting';
+
     if (isMenu) {
-      this.ambientLight.intensity = isNightmare ? 0.08 : 0.14;
-      this.hemiLight.intensity = isNightmare ? 0.14 : 0.22;
-      if (this.scene.fog instanceof THREE.FogExp2) {
-        this.scene.fog.density = isNightmare ? 0.105 : 0.088;
-      }
-      return;
-    }
-    const isOutdoor = this.currentZone === 'courtyard' || this.currentZone === 'gate';
-    if (isOutdoor) {
-      this.ambientLight.intensity = isNightmare ? 0.12 : 0.2;
-      this.hemiLight.intensity = isNightmare ? 0.21 : 0.34;
-      if (this.scene.fog instanceof THREE.FogExp2) {
-        this.scene.fog.density = isNightmare ? 0.056 : 0.044;
-      }
+      this.targetAmbientIntensity = isNightmare ? 0.08 : 0.14;
+      this.targetHemiIntensity = isNightmare ? 0.14 : 0.22;
+      this.targetFogDensity = isNightmare ? 0.105 : 0.088;
+      this.targetFogColor.setHex(0x090e16);
+      this.targetExposure = 1.02;
     } else {
-      this.ambientLight.intensity = isNightmare ? 0.065 : 0.14;
-      this.hemiLight.intensity = isNightmare ? 0.11 : 0.22;
+      const isOutdoor = this.currentZone === 'courtyard' || this.currentZone === 'gate';
+      if (isOutdoor) {
+        this.targetAmbientIntensity = isNightmare ? 0.12 : 0.21;
+        this.targetHemiIntensity = isNightmare ? 0.22 : 0.36;
+        this.targetFogDensity = isNightmare ? 0.052 : 0.041;
+        this.targetFogColor.setHex(0x0c1520);
+        this.targetExposure = 1.14;
+      } else if (this.currentZone === 'culvert') {
+        this.targetAmbientIntensity = isNightmare ? 0.065 : 0.13;
+        this.targetHemiIntensity = isNightmare ? 0.12 : 0.22;
+        this.targetFogDensity = isNightmare ? 0.095 : 0.072;
+        this.targetFogColor.setHex(0x060d12);
+        this.targetExposure = 1.06;
+      } else {
+        this.targetAmbientIntensity = isNightmare ? 0.07 : 0.15;
+        this.targetHemiIntensity = isNightmare ? 0.12 : 0.23;
+        this.targetFogDensity = isNightmare ? 0.106 : 0.086;
+        this.targetFogColor.setHex(0x090e16);
+        this.targetExposure = 1.08;
+      }
+    }
+
+    if (immediate) {
+      this.ambientLight.intensity = this.targetAmbientIntensity;
+      this.hemiLight.intensity = this.targetHemiIntensity;
+      this.renderer.toneMappingExposure = this.targetExposure;
       if (this.scene.fog instanceof THREE.FogExp2) {
-        this.scene.fog.density = isNightmare ? 0.112 : 0.092;
+        this.scene.fog.density = this.targetFogDensity;
+        this.scene.fog.color.copy(this.targetFogColor);
+      }
+      if (this.scene.background instanceof THREE.Color) {
+        this.scene.background.copy(this.targetFogColor);
       }
     }
   }
@@ -2679,7 +2832,7 @@ export class BackroomsEngine {
     if (e.button === 0) {
       if (
         document.pointerLockElement === this.renderer.domElement &&
-        (this.interactTarget || this.interactGenerator || this.interactGate)
+        (this.interactTarget || this.interactGenerator || this.interactDoor || this.interactGate)
       ) {
         this.interact();
       } else {
@@ -2718,7 +2871,7 @@ export class BackroomsEngine {
       } else if (
         e.code === 'KeyE' &&
         !e.repeat &&
-        (this.interactTarget || this.interactGenerator || this.interactGate)
+        (this.interactTarget || this.interactGenerator || this.interactDoor || this.interactGate)
       ) {
         this.interact();
       } else if (e.code === 'KeyG' && !e.repeat) {
@@ -2863,13 +3016,17 @@ export class BackroomsEngine {
       this.keys.has('KeyE') &&
       this.interactTarget === null &&
       this.interactGenerator === null &&
+      this.interactDoor === null &&
       !this.interactGate;
     if (left && !right) return -1;
     if (right && !left) return 1;
     return 0;
   }
 
-  private updatePlayer(delta: number): { sprinting: boolean; moving: boolean } {
+  private updatePlayer(
+    delta: number,
+    allowPastGate = false
+  ): { sprinting: boolean; moving: boolean; speedMag: number } {
     let moveX = this.touchMoveX;
     let moveZ = this.touchMoveY;
 
@@ -2929,15 +3086,20 @@ export class BackroomsEngine {
     const nextX = this.playerPos.x + this.playerVel.x * delta;
     const nextZ = this.playerPos.z + this.playerVel.y * delta;
 
-    const resolved = resolveCircleCollision(
-      this.mazeData.grid,
-      this.propColliders,
-      nextX,
-      nextZ,
-      PLAYER_RADIUS
-    );
-    this.playerPos.x = resolved.x;
-    this.playerPos.z = resolved.z;
+    if (allowPastGate && nextZ > this.mazeData.exitWorldPos.z - 4.0 && Math.abs(nextX) < 2.4) {
+      this.playerPos.x = Math.max(-2.0, Math.min(2.0, nextX));
+      this.playerPos.z = Math.min(this.mazeData.exitWorldPos.z + 6.0, nextZ);
+    } else {
+      const resolved = resolveCircleCollision(
+        this.mazeData.grid,
+        this.propColliders,
+        nextX,
+        nextZ,
+        PLAYER_RADIUS
+      );
+      this.playerPos.x = resolved.x;
+      this.playerPos.z = resolved.z;
+    }
 
     // Smooth crouch camera height
     const targetEye = this.crouching ? CROUCH_EYE_HEIGHT : STAND_EYE_HEIGHT;
@@ -3022,6 +3184,12 @@ export class BackroomsEngine {
       camRoll += this.cameraFlinchRoll * flinchNorm;
     }
 
+    if (this.cameraInteractDip > 0.001) {
+      this.cameraInteractDip = THREE.MathUtils.damp(this.cameraInteractDip, 0, 14, delta);
+      camOffsetY -= this.cameraInteractDip * 0.16;
+      camRoll += this.cameraInteractDip * 0.06;
+    }
+
     this.camera.position.set(
       safeLeanPos.x + _right.x * camOffsetX,
       this.currentEyeHeight + camOffsetY,
@@ -3057,7 +3225,70 @@ export class BackroomsEngine {
       }
     }
 
-    return { sprinting: isSprinting, moving: speedMag > 0.4 };
+    return { sprinting: isSprinting, moving: speedMag > 0.4, speedMag };
+  }
+
+  private updateFirstPersonHands(delta: number, speedMag: number, sprinting: boolean): void {
+    // Spring-damped weapon sway driven by look yaw/pitch deltas
+    let dYaw = this.camera.rotation.y - this.prevCamYaw;
+    while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+    while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+    const dPitch = this.camera.rotation.x - this.prevCamPitch;
+    this.prevCamYaw = this.camera.rotation.y;
+    this.prevCamPitch = this.camera.rotation.x;
+
+    this.lookSwayX = THREE.MathUtils.clamp(this.lookSwayX + dYaw * 0.42, -1.2, 1.2);
+    this.lookSwayY = THREE.MathUtils.clamp(this.lookSwayY - dPitch * 0.42, -1.2, 1.2);
+    this.lookSwayX = THREE.MathUtils.damp(this.lookSwayX, 0, 10, delta);
+    this.lookSwayY = THREE.MathUtils.damp(this.lookSwayY, 0, 10, delta);
+
+    if (this.fpInteractTimer > 0) {
+      this.fpInteractTimer = Math.max(0, this.fpInteractTimer - delta);
+    }
+    const interactProgress =
+      this.fpInteractTimer > 0 && this.fpInteractDuration > 0
+        ? 1 - this.fpInteractTimer / this.fpInteractDuration
+        : 0;
+
+    let desiredHeld: FirstPersonHeldKind = 'none';
+    if (this.hasFlashlight) desiredHeld = 'flashlight';
+    else if (this.flaresCount > 0) desiredHeld = 'flare';
+    else if (this.throwablesQueue.length > 0) desiredHeld = this.throwablesQueue[0];
+
+    if (this.fpInteractTimer > 0) {
+      if (this.fpInteractKind === 'sedative') desiredHeld = 'sedative';
+      else if (this.fpInteractKind === 'throw' && desiredHeld === 'none') desiredHeld = 'bottle';
+    }
+
+    if (desiredHeld !== this.fpHeldKind) {
+      this.fpEquipAmount = THREE.MathUtils.damp(this.fpEquipAmount, 0, 18, delta);
+      if (this.fpEquipAmount < 0.08) {
+        this.fpHeldKind = desiredHeld;
+      }
+    } else {
+      this.fpEquipAmount = THREE.MathUtils.damp(this.fpEquipAmount, desiredHeld === 'none' ? 0 : 1, 14, delta);
+    }
+
+    const hideForOverlay =
+      this.inventoryOpen ||
+      this.mapOpenAmount > 0.22 ||
+      (this.phase !== 'playing' && this.phase !== 'escaping');
+
+    animateFirstPersonHandsRig(
+      this.firstPersonHandsRig,
+      this.fpHeldKind,
+      this.hasFlashlight && this.flashlightOn,
+      this.totalRuntime,
+      speedMag,
+      sprinting,
+      this.crouching,
+      this.lookSwayX,
+      this.lookSwayY,
+      this.fpEquipAmount,
+      interactProgress,
+      this.fpInteractKind,
+      hideForOverlay
+    );
   }
 
   private updateFlashlight(delta: number, playerSprinting: boolean): void {
@@ -3221,6 +3452,20 @@ export class BackroomsEngine {
       }
     }
 
+    let bestDoor: DoorInstance | null = null;
+    let bestDoorDist = Infinity;
+    for (let i = 0; i < this.doors.length; i++) {
+      const door = this.doors[i];
+      _vec3A.set(door.x, 1.35, door.z).sub(this.camera.position);
+      const dist = _vec3A.length();
+      if (dist > 2.35) continue;
+      _vec3A.normalize();
+      if (_vec3A.dot(_forward) > 0.72 && dist < bestDoorDist) {
+        bestDoorDist = dist;
+        bestDoor = door;
+      }
+    }
+
     const exitDist = Math.hypot(
       this.mazeData.exitWorldPos.x - this.playerPos.x,
       this.mazeData.exitWorldPos.z - this.playerPos.z
@@ -3233,6 +3478,7 @@ export class BackroomsEngine {
 
     this.interactTarget = null;
     this.interactGenerator = null;
+    this.interactDoor = null;
     this.interactGate = false;
 
     if (bestTarget) {
@@ -3241,6 +3487,9 @@ export class BackroomsEngine {
     } else if (bestGen) {
       this.interactGenerator = bestGen;
       this.interactPrompt = tPrompts.activateGeneratorPrompt(bestGen.index);
+    } else if (bestDoor) {
+      this.interactDoor = bestDoor;
+      this.interactPrompt = bestDoor.isOpen ? tPrompts.closeDoorPrompt : tPrompts.openDoorPrompt;
     } else if (lookingAtGate) {
       this.interactGate = true;
       this.interactPrompt = this.exitUnlocked
@@ -3338,19 +3587,85 @@ export class BackroomsEngine {
     this.textures.culvertWaterNormal.offset.x = (this.totalRuntime * 0.03) % 1;
     this.textures.culvertWaterNormal.offset.y = (this.totalRuntime * 0.022) % 1;
 
-    // Check South Main Gate Direct Walk-Through Escape
-    if (exitDist < 1.95) {
+    // Check South Main Gate Direct Walk-Up Escape Sequence
+    if (exitDist < 2.3) {
       if (this.exitUnlocked) {
-        if (this.mainGateRig) {
-          this.mainGateRig.gateLeft.position.x = -2.25;
-          this.mainGateRig.gateRight.position.x = 2.25;
-        }
-        this.completeEscape();
+        this.beginEscapeSequence();
       } else {
         this.setPrompt(
           tPrompts.elevatorLocked(TOTAL_GENERATORS - this.keysCollected, this.hasMasterKey),
           1.8
         );
+      }
+    }
+  }
+
+  private updateGeneratorsAndDoors(delta: number): void {
+    // 1. Smoothly throw Power Generator Levers
+    for (let i = 0; i < this.generatorRigs.length; i++) {
+      const gen = this.generatorRigs[i];
+      const targetLever = gen.lit ? -0.65 : 0.75;
+      gen.leverAngle = THREE.MathUtils.damp(gen.leverAngle, targetLever, 14, delta);
+      gen.leverPivot.rotation.x = gen.leverAngle;
+    }
+
+    // 2. Smoothly swing Hospital Ward Doors + update collision & LOS + monster door-bashing
+    const eelChasing = this.eelState === 'chase' && this.eelFleeTimer <= 0;
+    const nurseChasing = this.nurseState === 'chase';
+
+    for (let i = 0; i < this.doors.length; i++) {
+      const door = this.doors[i];
+      if (door.bashDelay > 0) {
+        door.bashDelay = Math.max(0, door.bashDelay - delta);
+      }
+
+      // Chasing Nurse or Eel violently bashes closed doors open!
+      if (!door.isOpen) {
+        const dNurse = nurseChasing ? Math.hypot(this.nursePos.x - door.x, this.nursePos.z - door.z) : 99;
+        const dEel = eelChasing ? Math.hypot(this.eelPos.x - door.x, this.eelPos.z - door.z) : 99;
+        if (dNurse < 1.65 || dEel < 1.75) {
+          door.isOpen = true;
+          door.targetAngle = 1.62;
+          door.bashDelay = 0.38;
+          if (dNurse < 1.65) {
+            this.nurseAggroFreezeTimer = Math.max(this.nurseAggroFreezeTimer, 0.35);
+          }
+          if (dEel < 1.75) {
+            this.eelAggroFreezeTimer = Math.max(this.eelAggroFreezeTimer, 0.35);
+          }
+          this.audio.playDoorBash(door.x, 1.35, door.z);
+          this.spawnBoneSawSparks(door.x, 1.25, door.z, 10);
+          if (Math.hypot(this.playerPos.x - door.x, this.playerPos.z - door.z) < 12) {
+            this.triggerCameraFlinch(Math.random() > 0.5 ? 1 : -1);
+          }
+        }
+      }
+
+      door.currentAngle = THREE.MathUtils.damp(door.currentAngle, door.targetAngle, 10, delta);
+      door.doorPivot.rotation.y = door.currentAngle;
+
+      const col = door.doorCollider;
+      if (Math.abs(door.currentAngle) > 0.78) {
+        col.minX = door.x - 0.05;
+        col.maxX = door.x - 0.04;
+        col.minZ = door.z - 0.05;
+        col.maxZ = door.z - 0.04;
+        col.height = 0;
+        col.blocksSight = false;
+      } else {
+        if (door.orientation === 'ns') {
+          col.minX = door.x - 0.9;
+          col.maxX = door.x + 0.9;
+          col.minZ = door.z - 0.11;
+          col.maxZ = door.z + 0.11;
+        } else {
+          col.minX = door.x - 0.11;
+          col.maxX = door.x + 0.11;
+          col.minZ = door.z - 0.9;
+          col.maxZ = door.z + 0.9;
+        }
+        col.height = 2.68;
+        col.blocksSight = Math.abs(door.currentAngle) <= 0.35;
       }
     }
   }
@@ -3608,7 +3923,17 @@ export class BackroomsEngine {
       if (this.eelBurstCooldown <= 0 && dist > 2.2) {
         this.eelBurstTimer = 1.2;
         this.eelBurstCooldown = nightmare ? 3.8 : 5.0;
-        this.audio.playMonsterBurstLunge('eel', ex, 1.3, ez);
+        const burstOccluded = !hasLineOfSight(
+          this.mazeData.grid,
+          this.propColliders,
+          ex,
+          ez,
+          px,
+          pz,
+          false,
+          this.mazeData.fenceMask
+        );
+        this.audio.playMonsterBurstLunge('eel', ex, 1.3, ez, burstOccluded);
       }
     }
 
@@ -3688,8 +4013,21 @@ export class BackroomsEngine {
       isAggroFreezing
     );
 
+    const eelAudioOccluded =
+      !los &&
+      !hasLineOfSight(
+        this.mazeData.grid,
+        this.propColliders,
+        this.eelPos.x,
+        this.eelPos.z,
+        px,
+        pz,
+        false,
+        this.mazeData.fenceMask
+      );
+
     if (!isPeeking && this.prevEelStepSin >= 0 && stepSin < 0) {
-      this.audio.playEelSlither(this.eelPos.x, 0.5, this.eelPos.z, dist);
+      this.audio.playEelSlither(this.eelPos.x, 0.5, this.eelPos.z, dist, eelAudioOccluded);
     }
     this.prevEelStepSin = stepSin;
 
@@ -3699,7 +4037,8 @@ export class BackroomsEngine {
         this.eelPos.x,
         1.4,
         this.eelPos.z,
-        this.eelState === 'chase' ? 0.9 : 0.45
+        this.eelState === 'chase' ? 0.9 : 0.45,
+        eelAudioOccluded
       );
       this.eelVocalCooldown = this.eelState === 'chase' ? 2.6 : 6.0;
     }
@@ -3813,7 +4152,17 @@ export class BackroomsEngine {
       if (this.nurseBurstCooldown <= 0 && dist > 2.0) {
         this.nurseBurstTimer = 1.2;
         this.nurseBurstCooldown = nightmare ? 3.5 : 4.6;
-        this.audio.playMonsterBurstLunge('nurse', nx, 1.5, nz);
+        const burstOccluded = !hasLineOfSight(
+          this.mazeData.grid,
+          this.propColliders,
+          nx,
+          nz,
+          px,
+          pz,
+          false,
+          this.mazeData.fenceMask
+        );
+        this.audio.playMonsterBurstLunge('nurse', nx, 1.5, nz, burstOccluded);
       }
     }
 
@@ -3888,7 +4237,19 @@ export class BackroomsEngine {
     );
 
     if (this.prevNurseStepSin >= 0 && stepSin < 0) {
-      this.audio.playNurseScrape(this.nursePos.x, 0.15, this.nursePos.z, dist);
+      const nurseOccluded =
+        !los &&
+        !hasLineOfSight(
+          this.mazeData.grid,
+          this.propColliders,
+          this.nursePos.x,
+          this.nursePos.z,
+          px,
+          pz,
+          false,
+          this.mazeData.fenceMask
+        );
+      this.audio.playNurseScrape(this.nursePos.x, 0.15, this.nursePos.z, dist, nurseOccluded);
     }
     this.prevNurseStepSin = stepSin;
 
@@ -4084,7 +4445,7 @@ export class BackroomsEngine {
     );
 
     if (this.sharkState === 'submerged' && this.prevSharkSwimSin >= 0 && swimSin < 0) {
-      this.audio.playSharkWaterRipple(this.sharkPos.x, 0.08, this.sharkPos.z, dist);
+      this.audio.playSharkWaterRipple(this.sharkPos.x, 0.08, this.sharkPos.z, dist, !los);
     }
     this.prevSharkSwimSin = swimSin;
 
@@ -4736,6 +5097,8 @@ export class BackroomsEngine {
       difficulty: this.difficulty,
       graphicsQuality: this.graphicsQuality,
       transitionFade: this.transitionFade,
+      escapeWhiteFade: this.escapeWhiteFade,
+      itemsCollectedCount: this.collectedItemIds.size,
       elapsedSeconds: this.elapsedSeconds,
       hasFlashlight: this.hasFlashlight,
       flashlightOn: this.flashlightOn,
@@ -4805,8 +5168,41 @@ export class BackroomsEngine {
       return;
     }
 
-    const delta = Math.min(this.clock.getDelta(), 0.08);
+    const delta = Math.min(this.clock.getDelta(), 0.05);
     this.totalRuntime += delta;
+
+    // Smooth per-frame volumetric atmosphere & exposure interpolation across zones
+    this.ambientLight.intensity = THREE.MathUtils.damp(
+      this.ambientLight.intensity,
+      this.targetAmbientIntensity,
+      2.4,
+      delta
+    );
+    this.hemiLight.intensity = THREE.MathUtils.damp(
+      this.hemiLight.intensity,
+      this.targetHemiIntensity,
+      2.4,
+      delta
+    );
+    this.renderer.toneMappingExposure = THREE.MathUtils.damp(
+      this.renderer.toneMappingExposure,
+      this.targetExposure,
+      2.8,
+      delta
+    );
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.density = THREE.MathUtils.damp(
+        this.scene.fog.density,
+        this.targetFogDensity,
+        2.2,
+        delta
+      );
+      const colorLerp = 1 - Math.exp(-2.2 * delta);
+      this.scene.fog.color.lerp(this.targetFogColor, colorLerp);
+      if (this.scene.background instanceof THREE.Color) {
+        this.scene.background.lerp(this.targetFogColor, colorLerp);
+      }
+    }
 
     let postDistortion = 0.06;
     let postPanic = 0;
@@ -4900,6 +5296,7 @@ export class BackroomsEngine {
       this.flashlight.intensity = 0;
       this.volumetricBeam.visible = false;
       this.paperMapRig.root.visible = false;
+      this.firstPersonHandsRig.root.visible = false;
       this.updateNearestCeilingLights(t);
       this.updateParticles(delta);
       this.audio.updateMenuAmbience(this.phase === 'menu');
@@ -4919,10 +5316,12 @@ export class BackroomsEngine {
     } else if (this.phase === 'playing' && this.inventoryOpen) {
       // Freeze active simulation behind blurred AAA fullscreen inventory
       this.paperMapRig.root.visible = false;
+      this.firstPersonHandsRig.root.visible = false;
       this.updateNearestCeilingLights(this.totalRuntime);
       this.updateParticles(delta * 0.25);
       this.syncAudioListener();
-      this.audio.updateAmbience(true, 1, 0, false, false, false, 0, this.sanity, 0);
+      const isOutdoor = this.currentZone === 'courtyard' || this.currentZone === 'gate';
+      this.audio.updateAmbience(true, 1, 0, false, false, false, 0, this.sanity, 0, isOutdoor);
 
       const sanityStress = Math.max(0, 1 - this.sanity / 100);
       postDistortion = 0.08 + sanityStress * 0.25;
@@ -4972,7 +5371,7 @@ export class BackroomsEngine {
         }
       }
 
-      const { sprinting, moving } = this.updatePlayer(delta);
+      const { sprinting, moving, speedMag } = this.updatePlayer(delta);
       this.updateChunkStreaming();
 
       const nextZone = getZoneAtWorld(this.playerPos.x, this.playerPos.z);
@@ -4993,10 +5392,12 @@ export class BackroomsEngine {
         }
       }
       animatePaperMapRig(this.paperMapRig, this.mapOpenAmount, this.totalRuntime, moving);
+      this.updateFirstPersonHands(delta, speedMag, sprinting);
 
       this.updateFlashlight(delta, sprinting);
       this.currentFlicker = this.updateNearestCeilingLights(this.totalRuntime);
       this.updateScavengingAndExit(delta);
+      this.updateGeneratorsAndDoors(delta);
       this.updateDynamicObstacles(delta);
 
       const eelDist = this.updateLeviathanEelAI(delta, moving);
@@ -5078,6 +5479,7 @@ export class BackroomsEngine {
         }
       }
 
+      const isOutdoor = this.currentZone === 'courtyard' || this.currentZone === 'gate';
       this.audio.updateAmbience(
         true,
         this.currentFlicker,
@@ -5087,7 +5489,8 @@ export class BackroomsEngine {
         this.stamina < 22,
         this.phantomDreadSwell,
         this.sanity,
-        this.chaseProximity
+        this.chaseProximity,
+        isOutdoor
       );
 
       const activeState: EntityAlertState = isChasing
@@ -5124,10 +5527,79 @@ export class BackroomsEngine {
         this.hudSyncTimer = 0;
         this.emitHud();
       }
+    } else if (this.phase === 'escaping') {
+      this.escapeTimer += delta;
+      this.elapsedSeconds += delta;
+
+      // Swing heavy iron gate leaves wide open into the night mist
+      if (this.mainGateRig) {
+        this.mainGateRig.gateLeftPivot.rotation.y = THREE.MathUtils.damp(
+          this.mainGateRig.gateLeftPivot.rotation.y,
+          -Math.PI * 0.56,
+          4.6,
+          delta
+        );
+        this.mainGateRig.gateRightPivot.rotation.y = THREE.MathUtils.damp(
+          this.mainGateRig.gateRightPivot.rotation.y,
+          Math.PI * 0.56,
+          4.6,
+          delta
+        );
+      }
+
+      const { sprinting, speedMag } = this.updatePlayer(delta, true);
+      this.updateChunkStreaming();
+      this.paperMapRig.root.visible = false;
+      this.updateFirstPersonHands(delta, speedMag, sprinting);
+      this.updateFlashlight(delta, sprinting);
+      this.currentFlicker = this.updateNearestCeilingLights(this.totalRuntime);
+      this.updateGeneratorsAndDoors(delta);
+      this.updateParticles(delta);
+
+      // Advance pursuing monsters behind player without jumpscaring during finale
+      const eelDist = this.updateLeviathanEelAI(delta, true);
+      const nurseDist = this.updateTwistedNurseAI(delta, sprinting, true);
+      const sharkDist = this.updateCrimsonSharkAI(delta);
+      const minMonsterDist = Math.min(eelDist, nurseDist, sharkDist);
+      this.chaseProximity = Math.max(0.25, 1 - minMonsterDist / 20);
+
+      this.syncAudioListener();
+      this.audio.updateAmbience(
+        true,
+        this.currentFlicker,
+        Math.max(0.35, 1 - minMonsterDist / 22),
+        true,
+        false,
+        false,
+        0.5,
+        this.sanity,
+        this.chaseProximity,
+        true
+      );
+
+      postDistortion = 0.25 + this.chaseProximity * 0.35;
+      postPanic = 0.45 + this.chaseProximity * 0.35;
+      dangerPulse = 0.35;
+
+      const crossedThreshold = this.playerPos.z > this.mazeData.exitWorldPos.z + 2.4;
+      if (crossedThreshold || this.escapeTimer > 3.2) {
+        this.escapeWhiteFade = Math.min(1, this.escapeWhiteFade + delta * 1.15);
+      }
+
+      this.hudSyncTimer += delta;
+      if (this.hudSyncTimer >= 0.03) {
+        this.hudSyncTimer = 0;
+        this.emitHud();
+      }
+
+      if (this.escapeWhiteFade >= 0.995 || this.escapeTimer >= 5.2) {
+        this.completeEscape();
+      }
     } else if (this.phase === 'paused') {
       this.audio.updateAmbience(false, 1, 0, false, false, false, 0, 100);
     } else if (this.phase === 'jumpscare') {
       this.paperMapRig.root.visible = false;
+      this.firstPersonHandsRig.root.visible = false;
       this.updateJumpscare(delta);
       const progress = Math.max(0, 2.5 - this.jumpscareTimer);
       postDistortion = progress < 0.4 ? 0.35 : progress > 1.8 ? 1.8 : 1.0;
@@ -5230,6 +5702,7 @@ export class BackroomsEngine {
     this.peripheralGhostRig.dispose();
     this.grabHandsRig.dispose();
     this.paperMapRig.dispose();
+    this.firstPersonHandsRig.dispose();
     this.textures.dispose();
     this.audio.dispose();
     this.renderer.dispose();

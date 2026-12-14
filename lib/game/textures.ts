@@ -80,6 +80,10 @@ export interface ProceduralTextureSet {
   culvertWaterNormal: THREE.CanvasTexture;
   ambulanceMap: THREE.CanvasTexture;
   generatorMap: THREE.CanvasTexture;
+  contactShadowMap: THREE.CanvasTexture;
+  doorMap: THREE.CanvasTexture;
+  doorNormal: THREE.CanvasTexture;
+  doorRoughness: THREE.CanvasTexture;
   paperMapTex: THREE.CanvasTexture;
   paperMapCanvas: HTMLCanvasElement;
   paperMapCtx: CanvasRenderingContext2D;
@@ -2281,6 +2285,8 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   const culvertWaterNormal = drawCulvertWaterNormalTexture(maxAnisotropy);
   const ambulanceMap = drawAmbulanceTexture(maxAnisotropy);
   const generatorMap = drawGeneratorTexture(maxAnisotropy);
+  const contactShadowMap = drawContactShadowTexture();
+  const door = drawHospitalDoorTexture(maxAnisotropy);
 
   const paperMapCanvas = document.createElement('canvas');
   paperMapCanvas.width = 512;
@@ -2382,6 +2388,10 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     culvertWaterNormal,
     ambulanceMap,
     generatorMap,
+    contactShadowMap,
+    doorMap: door.map,
+    doorNormal: door.normal,
+    doorRoughness: door.roughness,
     paperMapTex,
     paperMapCanvas,
     paperMapCtx,
@@ -2450,6 +2460,10 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       culvertWaterNormal.dispose();
       ambulanceMap.dispose();
       generatorMap.dispose();
+      contactShadowMap.dispose();
+      door.map.dispose();
+      door.normal.dispose();
+      door.roughness.dispose();
       paperMapTex.dispose();
     },
   };
@@ -2935,4 +2949,107 @@ export function redrawCompoundPaperMap(
 
   tex.needsUpdate = true;
 }
+
+function drawContactShadowTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(size * 0.5, size * 0.5, 4, size * 0.5, size * 0.5, size * 0.48);
+  g.addColorStop(0, 'rgba(0, 0, 0, 0.84)');
+  g.addColorStop(0.45, 'rgba(0, 0, 0, 0.48)');
+  g.addColorStop(0.8, 'rgba(0, 0, 0, 0.14)');
+  g.addColorStop(1, 'rgba(0, 0, 0, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function drawHospitalDoorTexture(maxAnisotropy: number) {
+  const w = 256;
+  const h = 512;
+  const rand = mulberry32(4817);
+
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+
+  const hCanvas = document.createElement('canvas');
+  hCanvas.width = w;
+  hCanvas.height = h;
+  const hCtx = hCanvas.getContext('2d')!;
+
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = w;
+  rCanvas.height = h;
+  const rCtx = rCanvas.getContext('2d')!;
+
+  // Weathered hospital teal-sage painted door leaf
+  ctx.fillStyle = '#33423d';
+  ctx.fillRect(0, 0, w, h);
+  hCtx.fillStyle = '#909090';
+  hCtx.fillRect(0, 0, w, h);
+  rCtx.fillStyle = '#969696';
+  rCtx.fillRect(0, 0, w, h);
+
+  // Subtle vertical wood grain & peeling paint blotches
+  for (let i = 0; i < 420; i++) {
+    const x = rand() * w;
+    const y = rand() * h;
+    const lw = 1 + rand() * 3;
+    const lh = 16 + rand() * 56;
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(22, 30, 27, 0.25)' : 'rgba(72, 88, 82, 0.18)';
+    ctx.fillRect(x, y, lw, lh);
+    hCtx.fillStyle = rand() > 0.5 ? 'rgba(110,110,110,0.4)' : 'rgba(170,170,170,0.3)';
+    hCtx.fillRect(x, y, lw, lh);
+  }
+
+  // Recessed lower panel molding
+  ctx.strokeStyle = '#1f2825';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(32, 240, w - 64, 180);
+  hCtx.strokeStyle = '#404040';
+  hCtx.lineWidth = 5;
+  hCtx.strokeRect(32, 240, w - 64, 180);
+
+  // Stainless steel bottom kickplate (glossy lower roughness)
+  ctx.fillStyle = '#4d5755';
+  ctx.fillRect(8, h - 66, w - 16, 62);
+  rCtx.fillStyle = '#464646';
+  rCtx.fillRect(8, h - 66, w - 16, 62);
+  hCtx.fillStyle = '#b8b8b8';
+  hCtx.fillRect(8, h - 66, w - 16, 62);
+
+  // Water stains & dried dark grime streaks near edges
+  for (let i = 0; i < 48; i++) {
+    const sx = rand() * w;
+    const sy = rand() * h;
+    const sr = 6 + rand() * 18;
+    const g = ctx.createRadialGradient(sx, sy, 1, sx, sy, sr);
+    g.addColorStop(0, 'rgba(18, 14, 12, 0.34)');
+    g.addColorStop(1, 'rgba(18, 14, 12, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(sx - sr, sy - sr, sr * 2, sr * 2);
+  }
+
+  // Faint scratched ward markings & dried rust near handle height
+  ctx.fillStyle = 'rgba(72, 24, 18, 0.32)';
+  ctx.beginPath();
+  ctx.arc(w - 36, h * 0.52, 18, 0, Math.PI * 2);
+  ctx.fill();
+
+  const normalCanvas = heightCanvasToNormalCanvas(hCanvas, 1.9);
+  return {
+    map: configureTexture(c, 1, 1, maxAnisotropy, true),
+    normal: configureTexture(normalCanvas, 1, 1, maxAnisotropy, false),
+    roughness: configureTexture(rCanvas, 1, 1, maxAnisotropy, false),
+  };
+}
+
 

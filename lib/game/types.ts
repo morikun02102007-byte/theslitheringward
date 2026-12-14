@@ -8,6 +8,7 @@ export type GamePhase =
   | 'starting'
   | 'playing'
   | 'paused'
+  | 'escaping'
   | 'jumpscare'
   | 'gameover'
   | 'escaped';
@@ -82,6 +83,8 @@ export interface HudSnapshot {
   difficulty: DifficultyMode;
   graphicsQuality: GraphicsQuality;
   transitionFade: number;
+  escapeWhiteFade: number;
+  itemsCollectedCount: number;
   elapsedSeconds: number;
   hasFlashlight: boolean;
   flashlightOn: boolean;

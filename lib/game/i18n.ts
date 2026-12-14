@@ -80,6 +80,9 @@ export interface LocalizationBundle {
     subtitle: string;
     escapeTime: string;
     bestTime: string;
+    brainRemaining: string;
+    itemsFound: string;
+    creditsLine: string;
     playAgain: string;
     menu: string;
   };
@@ -179,7 +182,10 @@ export interface LocalizationBundle {
     zoneNames: Record<ZoneId, string>;
     activateGeneratorPrompt: (index: number) => string;
     generatorAlreadyOn: string;
+    openDoorPrompt: string;
+    closeDoorPrompt: string;
     openMainGatePrompt: string;
+    escapeSprintNow: string;
     elevatorLocked: (remainingGen: number, hasKey?: boolean) => string;
     interactLabels: Record<WorldItemKind, string>;
   };
@@ -296,6 +302,9 @@ export const I18N: Record<Language, LocalizationBundle> = {
       subtitle: 'Cánh cổng sắt khu bệnh viện mở tung vào màn sương đêm. Bạn đã sống sót.',
       escapeTime: 'THỜI GIAN THOÁT',
       bestTime: 'KỶ LỤC NHANH NHẤT',
+      brainRemaining: 'TOÀN VẸN NÃO BỘ',
+      itemsFound: 'VẬT PHẨM ĐÃ NHẶT',
+      creditsLine: 'WebGLBros Studio • The Slithering Ward',
       playAgain: 'CHƠI LẠI',
       menu: 'MÀN HÌNH CHÍNH',
     },
@@ -405,7 +414,10 @@ export const I18N: Record<Language, LocalizationBundle> = {
       },
       activateGeneratorPrompt: (idx) => `Khởi động Máy Phát Điện #${idx}`,
       generatorAlreadyOn: 'Máy phát điện này đã hoạt động ổn định.',
+      openDoorPrompt: 'Mở cửa',
+      closeDoorPrompt: 'Đóng cửa',
       openMainGatePrompt: 'Mở Cổng Chính Thoát Khỏi Khu Bệnh Án!',
+      escapeSprintNow: 'CỔNG ĐÃ MỞ — CHẠY THẲNG RA NGOÀI NGAY!',
       elevatorLocked: (remGen, hasKey = false) =>
         `Cổng Chính Khóa · Cần ${remGen} máy phát${hasKey ? '' : ' + Chìa Khóa'}`,
       interactLabels: {
@@ -531,6 +543,9 @@ export const I18N: Record<Language, LocalizationBundle> = {
       subtitle: 'The heavy iron compound gates swing wide into the night mist. You survived.',
       escapeTime: 'ESCAPE TIME',
       bestTime: 'BEST RECORD',
+      brainRemaining: 'BRAIN INTEGRITY',
+      itemsFound: 'ITEMS COLLECTED',
+      creditsLine: 'WebGLBros Studio • The Slithering Ward',
       playAgain: 'PLAY AGAIN',
       menu: 'MAIN MENU',
     },
@@ -640,7 +655,10 @@ export const I18N: Record<Language, LocalizationBundle> = {
       },
       activateGeneratorPrompt: (idx) => `Start Power Generator #${idx}`,
       generatorAlreadyOn: 'This generator is already running.',
+      openDoorPrompt: 'Open Door',
+      closeDoorPrompt: 'Close Door',
       openMainGatePrompt: 'Unlock Main Compound Gate & Escape!',
+      escapeSprintNow: 'GATE OPEN — SPRINT THROUGH THE MAIN GATE NOW!',
       elevatorLocked: (remGen, hasKey = false) =>
         `Main Gate Locked · Need ${remGen} generator(s)${hasKey ? '' : ' + Master Key'}`,
       interactLabels: {

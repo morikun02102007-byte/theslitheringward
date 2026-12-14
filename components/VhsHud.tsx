@@ -38,35 +38,38 @@ export default function VhsHud({ hud }: VhsHudProps) {
 
   const t = I18N[hud.language].hud;
   const isPlaying = hud.phase === 'playing';
+  const showHudOverlay = (isPlaying || hud.phase === 'escaping') && !hud.inventoryOpen;
   const highDanger = hud.distortionLevel > 0.58;
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
       <div className="vhs-scanlines absolute inset-0 opacity-28" />
 
-      {isPlaying && !hud.inventoryOpen && (
+      {showHudOverlay && (
         <div
           className={`relative w-full h-full flex flex-col items-center justify-end pb-10 sm:pb-12 px-6 ${
             highDanger ? 'vhs-tracking-jitter' : ''
           }`}
         >
           {/* Minimalist Center Reticle Dot + Interact Hand Icon */}
-          <div className="fixed inset-0 flex flex-col items-center justify-center pointer-events-none">
-            {hud.interactPrompt ? (
-              <div className="flex flex-col items-center gap-1.5">
-                <div className="w-8 h-8 rounded-full bg-[rgba(8,14,20,0.68)] border border-[#d8f3ff]/45 flex items-center justify-center text-[#e8f6f9]">
-                  <Hand className="w-4 h-4" aria-hidden="true" />
+          {isPlaying && (
+            <div className="fixed inset-0 flex flex-col items-center justify-center pointer-events-none">
+              {hud.interactPrompt ? (
+                <div className="flex flex-col items-center gap-1.5">
+                  <div className="w-8 h-8 rounded-full bg-[rgba(8,14,20,0.68)] border border-[#d8f3ff]/45 flex items-center justify-center text-[#e8f6f9]">
+                    <Hand className="w-4 h-4" aria-hidden="true" />
+                  </div>
+                  <div className="px-2.5 py-0.5 bg-[rgba(8,14,20,0.72)] border border-[#d8f3ff]/20 font-mono text-[10px] tracking-[0.14em] text-[#e8f6f9] uppercase whitespace-nowrap">
+                    {hud.touchControlsActive
+                      ? `${t.tapPrefix} · ${hud.interactPrompt}`
+                      : `${t.clickPrefix} · ${hud.interactPrompt}`}
+                  </div>
                 </div>
-                <div className="px-2.5 py-0.5 bg-[rgba(8,14,20,0.72)] border border-[#d8f3ff]/20 font-mono text-[10px] tracking-[0.14em] text-[#e8f6f9] uppercase whitespace-nowrap">
-                  {hud.touchControlsActive
-                    ? `${t.tapPrefix} · ${hud.interactPrompt}`
-                    : `${t.clickPrefix} · ${hud.interactPrompt}`}
-                </div>
-              </div>
-            ) : (
-              <div className="w-1 h-1 rounded-full bg-[#e8f6f9]/40" />
-            )}
-          </div>
+              ) : (
+                <div className="w-1 h-1 rounded-full bg-[#e8f6f9]/40" />
+              )}
+            </div>
+          )}
 
           {/* Brief unboxed contextual prompt */}
           {hud.promptMessage && (

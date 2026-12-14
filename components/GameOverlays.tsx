@@ -633,7 +633,23 @@ export default function GameOverlays({
                 {hud.bestTimeSeconds !== null ? formatTimecode(hud.bestTimeSeconds) : '--:--:--'}
               </div>
             </div>
+            <div>
+              <div className="text-emerald-300/65">{t.victory.brainRemaining}</div>
+              <div className="mt-1 text-base font-semibold tabular-nums text-emerald-100">
+                {Math.round(hud.sanity)}%
+              </div>
+            </div>
+            <div>
+              <div className="text-emerald-300/65">{t.victory.itemsFound}</div>
+              <div className="mt-1 text-base font-semibold tabular-nums text-emerald-100">
+                {hud.itemsCollectedCount}
+              </div>
+            </div>
           </div>
+
+          <p className="font-mono text-[11px] tracking-[0.14em] text-emerald-300/60 text-center uppercase">
+            {t.victory.creditsLine}
+          </p>
 
           <div className="flex flex-col sm:flex-row gap-3">
             <button

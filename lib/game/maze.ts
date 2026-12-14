@@ -108,6 +108,14 @@ export interface MirrorPlacement {
   kind: 'nurse' | 'shark';
 }
 
+export interface HospitalDoorPlacement {
+  x: number;
+  z: number;
+  orientation: 'ns' | 'ew';
+  initialOpen: boolean;
+  ajar: boolean;
+}
+
 export interface MazeData {
   seed: number;
   size: number;
@@ -131,6 +139,7 @@ export interface MazeData {
   wardSigns: WardSignPlacement[];
   wallPosters: WallPosterPlacement[];
   mirrors: MirrorPlacement[];
+  hospitalDoors: HospitalDoorPlacement[];
   ambulances: AmbulancePlacement[];
   pineTrees: PineTreePlacement[];
   streetLamps: StreetLampPlacement[];
@@ -356,12 +365,13 @@ export function hasLineOfSight(
     }
   }
 
-  // Tall props block line of sight when player crouches low
-  if (props.length > 0 && isCrouching) {
+  // Closed doors always block monster line of sight; tall props block sight when crouching
+  if (props.length > 0) {
+    const checks = Math.min(steps, 18);
     for (let i = 0; i < props.length; i++) {
       const p = props[i];
-      if (!p.blocksSight || p.height < eyeHeight) continue;
-      const checks = Math.min(steps, 18);
+      if (!p.blocksSight) continue;
+      if (!p.isDoor && (!isCrouching || p.height < eyeHeight)) continue;
       for (let s = 1; s < checks; s++) {
         const t = s / checks;
         const sx = x1 + dx * t;
@@ -926,6 +936,40 @@ export function generateMaze(
     }
   }
 
+  // Hinged Physical Hospital Doors at 1-cell doorway bottlenecks (outside lobby & diorama)
+  const hospitalDoors: HospitalDoorPlacement[] = [];
+  for (let gz = 25; gz <= 49; gz++) {
+    for (let gx = 25; gx <= 49; gx++) {
+      if (hospitalDoors.length >= 12) break;
+      if (grid[gz][gx] !== 0 || isLobbyCell(gx, gz)) continue;
+      if (gx >= 34 && gx <= 40 && gz >= 25 && gz <= 36) continue;
+      if (gx === 37 && gz === 44) continue; // Keep Nurse spawn clear
+
+      const wallN = grid[gz - 1][gx] === 1;
+      const wallS = grid[gz + 1][gx] === 1;
+      const wallW = grid[gz][gx - 1] === 1;
+      const wallE = grid[gz][gx + 1] === 1;
+
+      const isEwDoorway = wallW && wallE && !wallN && !wallS;
+      const isNsDoorway = wallN && wallS && !wallW && !wallE;
+      if (!isEwDoorway && !isNsDoorway) continue;
+
+      const wp = gridToWorld(gx, gz);
+      const nearProp = props.some((pr) => Math.hypot(pr.x - wp.x, pr.z - wp.z) < 2.6);
+      const nearDoor = hospitalDoors.some((d) => Math.hypot(d.x - wp.x, d.z - wp.z) < 7.8);
+      if (nearProp || nearDoor) continue;
+
+      const roll = rand();
+      hospitalDoors.push({
+        x: wp.x,
+        z: wp.z,
+        orientation: isEwDoorway ? 'ew' : 'ns',
+        initialOpen: roll < 0.28,
+        ajar: roll >= 0.28 && roll < 0.65,
+      });
+    }
+  }
+
   // Ward signs along hospital spine
   [
     { gx: 37, gz: 26, rotY: 0, idx: 0 },
@@ -1024,6 +1068,7 @@ export function generateMaze(
     wardSigns,
     wallPosters,
     mirrors,
+    hospitalDoors,
     ambulances,
     pineTrees,
     streetLamps,

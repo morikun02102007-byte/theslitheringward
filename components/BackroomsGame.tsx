@@ -17,6 +17,7 @@ const INITIAL_HUD: HudSnapshot = {
   difficulty: 'normal',
   graphicsQuality: 'ultra',
   transitionFade: 0,
+  escapeWhiteFade: 0,
   elapsedSeconds: 0,
   hasFlashlight: false,
   flashlightOn: false,
@@ -60,6 +61,7 @@ const INITIAL_HUD: HudSnapshot = {
   sensitivity: 1.0,
   isTouchDevice: false,
   touchControlsActive: false,
+  itemsCollectedCount: 0,
 };
 
 export default function BackroomsGame() {
@@ -143,7 +145,11 @@ export default function BackroomsGame() {
   }, []);
 
   const handleCanvasClick = useCallback(() => {
-    if (hud.phase === 'playing' && !hud.touchControlsActive && !hud.inventoryOpen) {
+    if (
+      (hud.phase === 'playing' || hud.phase === 'escaping') &&
+      !hud.touchControlsActive &&
+      !hud.inventoryOpen
+    ) {
       engineRef.current?.lockPointer();
     }
   }, [hud.inventoryOpen, hud.phase, hud.touchControlsActive]);
@@ -249,7 +255,9 @@ export default function BackroomsGame() {
         onUseItem={handleUseInventoryItem}
       />
 
-      {hud.touchControlsActive && hud.phase === 'playing' && !hud.inventoryOpen && (
+      {hud.touchControlsActive &&
+        (hud.phase === 'playing' || hud.phase === 'escaping') &&
+        !hud.inventoryOpen && (
         <MobileControls
           language={hud.language}
           hasFlashlight={hud.hasFlashlight}
@@ -297,6 +305,14 @@ export default function BackroomsGame() {
           aria-hidden="true"
           className="fixed inset-0 z-40 bg-black pointer-events-none"
           style={{ opacity: Math.min(1, Math.max(0, hud.transitionFade)) }}
+        />
+      )}
+
+      {hud.escapeWhiteFade > 0.005 && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-40 bg-[#f4f7f9] pointer-events-none"
+          style={{ opacity: Math.min(1, Math.max(0, hud.escapeWhiteFade)) }}
         />
       )}
 

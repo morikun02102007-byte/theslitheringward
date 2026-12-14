@@ -1,9 +1,13 @@
 export class BackroomsAudio {
   private ctx: AudioContext | null = null;
   private compressor: DynamicsCompressorNode | null = null;
+  private ambienceDuckGain: GainNode | null = null;
+  private indoorReverbNode: ConvolverNode | null = null;
+  private indoorReverbSendGain: GainNode | null = null;
   private muffleFilter: BiquadFilterNode | null = null;
   private masterGain: GainNode | null = null;
   private ventGain: GainNode | null = null;
+  private outdoorWindGain: GainNode | null = null;
   private staticGain: GainNode | null = null;
   private staticFilter: BiquadFilterNode | null = null;
   private droneGain: GainNode | null = null;
@@ -13,6 +17,7 @@ export class BackroomsAudio {
   private breathGain: GainNode | null = null;
   private menuDroneGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private indoorReverbEnabled = true;
 
   private muted = false;
   private inventoryMuffled = false;
@@ -63,8 +68,36 @@ export class BackroomsAudio {
       this.muffleFilter.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
 
+      this.ambienceDuckGain = this.ctx.createGain();
+      this.ambienceDuckGain.gain.setValueAtTime(1.0, this.ctx.currentTime);
+      this.ambienceDuckGain.connect(compressor);
+
+      // Lightweight procedural tiled-hospital slap-echo / early reflection impulse
+      try {
+        const irLen = Math.floor(this.ctx.sampleRate * 0.42);
+        const irBuf = this.ctx.createBuffer(2, irLen, this.ctx.sampleRate);
+        for (let ch = 0; ch < 2; ch++) {
+          const data = irBuf.getChannelData(ch);
+          for (let i = 0; i < irLen; i++) {
+            const t = i / irLen;
+            const decay = Math.pow(1 - t, 2.75);
+            const earlyTap = i === Math.floor(irLen * 0.09) || i === Math.floor(irLen * 0.21) ? 0.5 : 0;
+            data[i] = ((Math.random() * 2 - 1) * 0.38 + earlyTap) * decay;
+          }
+        }
+        this.indoorReverbNode = this.ctx.createConvolver();
+        this.indoorReverbNode.buffer = irBuf;
+        this.indoorReverbSendGain = this.ctx.createGain();
+        this.indoorReverbSendGain.gain.setValueAtTime(0.24, this.ctx.currentTime);
+        this.indoorReverbSendGain.connect(this.indoorReverbNode);
+        this.indoorReverbNode.connect(compressor);
+      } catch {
+        this.indoorReverbNode = null;
+        this.indoorReverbSendGain = null;
+      }
+
       this.createNoiseBuffer();
-      this.setupAmbience(compressor);
+      this.setupAmbience(this.ambienceDuckGain);
     }
 
     if (this.ctx && this.ctx.state === 'suspended') {
@@ -106,6 +139,24 @@ export class BackroomsAudio {
     this.ventGain = this.ctx.createGain();
     this.ventGain.gain.setValueAtTime(0.0, now);
     this.ventGain.connect(destination);
+
+    // 1b. Outdoor Misty Pine Compound Wind Loop
+    this.outdoorWindGain = this.ctx.createGain();
+    this.outdoorWindGain.gain.setValueAtTime(0.0, now);
+    this.outdoorWindGain.connect(destination);
+
+    const windSource = this.ctx.createBufferSource();
+    windSource.buffer = this.noiseBuffer;
+    windSource.loop = true;
+    const windBp = this.ctx.createBiquadFilter();
+    windBp.type = 'bandpass';
+    windBp.frequency.setValueAtTime(420, now);
+    windBp.Q.setValueAtTime(1.85, now);
+    const windLow = this.ctx.createBiquadFilter();
+    windLow.type = 'lowpass';
+    windLow.frequency.setValueAtTime(950, now);
+    windSource.connect(windBp).connect(windLow).connect(this.outdoorWindGain);
+    windSource.start(now);
 
     const airSource = this.ctx.createBufferSource();
     airSource.buffer = this.noiseBuffer;
@@ -258,14 +309,26 @@ export class BackroomsAudio {
     }
   }
 
+  public triggerDucking(depth = 0.34, holdSec = 0.75, releaseSec = 0.85): void {
+    if (!this.ctx || !this.ambienceDuckGain) return;
+    const now = this.ctx.currentTime;
+    const clamped = Math.max(0.12, Math.min(0.95, depth));
+    this.ambienceDuckGain.gain.cancelScheduledValues(now);
+    this.ambienceDuckGain.gain.setValueAtTime(this.ambienceDuckGain.gain.value, now);
+    this.ambienceDuckGain.gain.linearRampToValueAtTime(clamped, now + 0.045);
+    this.ambienceDuckGain.gain.setValueAtTime(clamped, now + holdSec);
+    this.ambienceDuckGain.gain.linearRampToValueAtTime(1.0, now + holdSec + releaseSec);
+  }
+
   private createSpatialPanner(
     x: number,
     y: number,
     z: number,
     refDistance = 1.8,
     maxDistance = 28,
-    rolloffFactor = 1.3
-  ): PannerNode | null {
+    rolloffFactor = 1.3,
+    occluded = false
+  ): AudioNode | null {
     if (!this.ctx || !this.compressor) return null;
     const panner = this.ctx.createPanner();
     panner.panningModel = 'HRTF';
@@ -286,6 +349,23 @@ export class BackroomsAudio {
     }
 
     panner.connect(this.compressor);
+    if (this.indoorReverbSendGain && this.indoorReverbEnabled) {
+      panner.connect(this.indoorReverbSendGain);
+    }
+
+    if (occluded) {
+      const muffle = this.ctx.createBiquadFilter();
+      muffle.type = 'lowpass';
+      muffle.frequency.setValueAtTime(540, now);
+      muffle.Q.setValueAtTime(0.75, now);
+
+      const atten = this.ctx.createGain();
+      atten.gain.setValueAtTime(0.46, now);
+
+      muffle.connect(atten).connect(panner);
+      return muffle;
+    }
+
     return panner;
   }
 
@@ -325,15 +405,21 @@ export class BackroomsAudio {
     lowStamina: boolean,
     dreadSwell = 0,
     sanity = 100,
-    chaseProximity = 0
+    chaseProximity = 0,
+    isOutdoor = false
   ): void {
     if (!this.ctx || !this.ventGain || !this.staticGain || !this.droneGain || !this.infraGain) {
       return;
     }
     const now = this.ctx.currentTime;
+    this.indoorReverbEnabled = !isOutdoor;
+    if (this.indoorReverbSendGain) {
+      this.indoorReverbSendGain.gain.setTargetAtTime(isOutdoor ? 0.03 : 0.24, now, 0.25);
+    }
 
     if (!active) {
       this.ventGain.gain.setTargetAtTime(0, now, 0.08);
+      if (this.outdoorWindGain) this.outdoorWindGain.gain.setTargetAtTime(0, now, 0.08);
       this.staticGain.gain.setTargetAtTime(0, now, 0.08);
       this.droneGain.gain.setTargetAtTime(0, now, 0.08);
       this.infraGain.gain.setTargetAtTime(0, now, 0.12);
@@ -344,9 +430,17 @@ export class BackroomsAudio {
       this.menuDroneGain.gain.setTargetAtTime(0, now, 0.18);
     }
 
-    // Duck cold ventilation airflow during high-intensity chase so heartbeat & percussion dominate
-    const targetVent = chasing ? 0.025 : 0.12 + (1 - flickerFactor) * 0.03;
-    this.ventGain.gain.setTargetAtTime(targetVent, now, 0.08);
+    // Crossfade indoor cold hospital ventilation vs. open misty pine courtyard wind
+    const targetVent = isOutdoor
+      ? 0.015
+      : chasing
+        ? 0.025
+        : 0.12 + (1 - flickerFactor) * 0.03;
+    this.ventGain.gain.setTargetAtTime(targetVent, now, 0.18);
+    if (this.outdoorWindGain) {
+      const targetWind = isOutdoor ? (chasing ? 0.05 : 0.14 + Math.sin(now * 0.4) * 0.025) : 0.008;
+      this.outdoorWindGain.gain.setTargetAtTime(targetWind, now, 0.25);
+    }
 
     // Subtle VHS / tape interference as Entity or dread intensifies
     const sanityFactor = Math.max(0, 1 - sanity / 100);
@@ -1026,6 +1120,7 @@ export class BackroomsAudio {
 
   public playAggroSting(killerKind: 'eel' | 'nurse' | 'shark'): void {
     if (!this.ctx || !this.compressor) return;
+    this.triggerDucking(0.28, 0.7, 0.9);
     const now = this.ctx.currentTime;
 
     // 1. Dissonant Horror Violin Screech (detuned cluster of 3 high-pitch saws with micro glissando)
@@ -1077,10 +1172,12 @@ export class BackroomsAudio {
     killerKind: 'eel' | 'nurse' | 'shark',
     x: number,
     y: number,
-    z: number
+    z: number,
+    occluded = false
   ): void {
     if (!this.ctx || !this.compressor) return;
-    const panner = this.createSpatialPanner(x, y, z, 2.5, 28, 1.1);
+    this.triggerDucking(0.45, 0.45, 0.7);
+    const panner = this.createSpatialPanner(x, y, z, 2.5, 28, 1.1, occluded);
     if (!panner) return;
     const now = this.ctx.currentTime;
 
@@ -1242,6 +1339,9 @@ export class BackroomsAudio {
     scuffGain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
 
     scuff.connect(filter).connect(scuffGain).connect(this.compressor);
+    if (this.indoorReverbSendGain && this.indoorReverbEnabled) {
+      scuffGain.connect(this.indoorReverbSendGain);
+    }
     scuff.start(now, Math.random() * 0.8, 0.08);
   }
 
@@ -1322,9 +1422,15 @@ export class BackroomsAudio {
     }
   }
 
-  public playEelSlither(x: number, y: number, z: number, distance: number): void {
+  public playEelSlither(
+    x: number,
+    y: number,
+    z: number,
+    distance: number,
+    occluded = false
+  ): void {
     if (!this.ctx || !this.noiseBuffer || distance > 24) return;
-    const panner = this.createSpatialPanner(x, y, z, 2.4, 24, 1.2);
+    const panner = this.createSpatialPanner(x, y, z, 2.4, 24, 1.2, occluded);
     if (!panner) return;
     const now = this.ctx.currentTime;
 
@@ -1359,9 +1465,15 @@ export class BackroomsAudio {
     sub.stop(now + 0.32);
   }
 
-  public playEelVocal(x: number, y: number, z: number, intensity = 0.7): void {
+  public playEelVocal(
+    x: number,
+    y: number,
+    z: number,
+    intensity = 0.7,
+    occluded = false
+  ): void {
     if (!this.ctx || !this.noiseBuffer) return;
-    const panner = this.createSpatialPanner(x, y, z, 2.2, 26, 1.15);
+    const panner = this.createSpatialPanner(x, y, z, 2.2, 26, 1.15, occluded);
     if (!panner) return;
     const now = this.ctx.currentTime;
 
@@ -1403,9 +1515,15 @@ export class BackroomsAudio {
     cord.stop(now + 0.6);
   }
 
-  public playNurseScrape(x: number, y: number, z: number, distance: number): void {
+  public playNurseScrape(
+    x: number,
+    y: number,
+    z: number,
+    distance: number,
+    occluded = false
+  ): void {
     if (!this.ctx || !this.noiseBuffer || distance > 24) return;
-    const panner = this.createSpatialPanner(x, y, z, 2.0, 24, 1.25);
+    const panner = this.createSpatialPanner(x, y, z, 2.0, 24, 1.25, occluded);
     if (!panner) return;
     const now = this.ctx.currentTime;
 
@@ -1654,9 +1772,15 @@ export class BackroomsAudio {
     burst.stop(hitTime + 1.55);
   }
 
-  public playSharkWaterRipple(x: number, y: number, z: number, distance: number): void {
+  public playSharkWaterRipple(
+    x: number,
+    y: number,
+    z: number,
+    distance: number,
+    occluded = false
+  ): void {
     if (!this.ctx || !this.noiseBuffer || distance > 22) return;
-    const panner = this.createSpatialPanner(x, y, z, 2.0, 22, 1.25);
+    const panner = this.createSpatialPanner(x, y, z, 2.0, 22, 1.25, occluded);
     if (!panner) return;
     const now = this.ctx.currentTime;
 
@@ -1932,6 +2056,7 @@ export class BackroomsAudio {
 
   public playCurfewPaBroadcast(): void {
     if (!this.ctx || !this.compressor || !this.noiseBuffer) return;
+    this.triggerDucking(0.26, 3.6, 1.0);
     const now = this.ctx.currentTime;
 
     // Bandpass loudspeaker distortion bus
@@ -1986,6 +2111,7 @@ export class BackroomsAudio {
 
   public playGeneratorStart(x: number, y: number, z: number): void {
     if (!this.ctx || !this.noiseBuffer) return;
+    this.triggerDucking(0.38, 1.25, 0.9);
     const panner = this.createSpatialPanner(x, y, z, 2.2, 34, 1.0);
     if (!panner) return;
     const now = this.ctx.currentTime;
@@ -2125,6 +2251,180 @@ export class BackroomsAudio {
     }
   }
 
+  public playDoorCreak(
+    x: number,
+    y: number,
+    z: number,
+    opening: boolean,
+    isSlam = false
+  ): void {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const panner = this.createSpatialPanner(x, y, z, 1.6, 20, 1.2);
+    if (!panner) return;
+    const now = this.ctx.currentTime;
+
+    if (isSlam) {
+      this.triggerDucking(0.45, 0.25, 0.5);
+      const thump = this.ctx.createOscillator();
+      const tG = this.ctx.createGain();
+      thump.type = 'sine';
+      thump.frequency.setValueAtTime(118, now);
+      thump.frequency.exponentialRampToValueAtTime(32, now + 0.18);
+      tG.gain.setValueAtTime(0.68, now);
+      tG.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      thump.connect(tG).connect(panner);
+      thump.start(now);
+      thump.stop(now + 0.24);
+
+      const rattle = this.ctx.createBufferSource();
+      rattle.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 680;
+      bp.Q.value = 1.8;
+      const rG = this.ctx.createGain();
+      rG.gain.setValueAtTime(0.42, now);
+      rG.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      rattle.connect(bp).connect(rG).connect(panner);
+      rattle.start(now, 0, 0.26);
+      return;
+    }
+
+    // Metallic latch click + long wooden/rusty hinge creak
+    const latch = this.ctx.createOscillator();
+    const lG = this.ctx.createGain();
+    latch.type = 'triangle';
+    latch.frequency.setValueAtTime(980, now);
+    latch.frequency.exponentialRampToValueAtTime(280, now + 0.035);
+    lG.gain.setValueAtTime(0.16, now);
+    lG.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+    latch.connect(lG).connect(panner);
+    latch.start(now);
+    latch.stop(now + 0.05);
+
+    const creak = this.ctx.createOscillator();
+    const bp = this.ctx.createBiquadFilter();
+    const cG = this.ctx.createGain();
+    creak.type = 'sawtooth';
+    creak.frequency.setValueAtTime(opening ? 245 : 310, now + 0.04);
+    creak.frequency.linearRampToValueAtTime(opening ? 335 : 195, now + 0.36);
+    bp.type = 'bandpass';
+    bp.frequency.value = 820;
+    bp.Q.value = 5.0;
+    cG.gain.setValueAtTime(0.001, now + 0.04);
+    cG.gain.linearRampToValueAtTime(0.11, now + 0.09);
+    cG.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+    creak.connect(bp).connect(cG).connect(panner);
+    creak.start(now + 0.04);
+    creak.stop(now + 0.45);
+  }
+
+  public playDoorBash(x: number, y: number, z: number): void {
+    if (!this.ctx || !this.noiseBuffer) return;
+    this.triggerDucking(0.32, 0.45, 0.75);
+    const panner = this.createSpatialPanner(x, y, z, 2.5, 32, 1.05);
+    if (!panner) return;
+    const now = this.ctx.currentTime;
+
+    const slam = this.ctx.createOscillator();
+    const sG = this.ctx.createGain();
+    slam.type = 'sine';
+    slam.frequency.setValueAtTime(130, now);
+    slam.frequency.exponentialRampToValueAtTime(28, now + 0.3);
+    sG.gain.setValueAtTime(0.82, now);
+    sG.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    slam.connect(sG).connect(panner);
+    slam.start(now);
+    slam.stop(now + 0.36);
+
+    const wood = this.ctx.createBufferSource();
+    wood.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 920;
+    bp.Q.value = 1.4;
+    const wG = this.ctx.createGain();
+    wG.gain.setValueAtTime(0.65, now);
+    wG.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    wood.connect(bp).connect(wG).connect(panner);
+    wood.start(now, 0, 0.38);
+  }
+
+  public playLeverPull(x: number, y: number, z: number): void {
+    if (!this.ctx) return;
+    const panner = this.createSpatialPanner(x, y, z, 1.5, 16, 1.2);
+    if (!panner) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(290, now);
+    osc.frequency.exponentialRampToValueAtTime(95, now + 0.14);
+    g.gain.setValueAtTime(0.24, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(g).connect(panner);
+    osc.start(now);
+    osc.stop(now + 0.18);
+  }
+
+  public playEscapeSiren(): void {
+    if (!this.ctx || !this.compressor) return;
+    this.triggerDucking(0.24, 3.2, 1.2);
+    const now = this.ctx.currentTime;
+
+    // 1. Compound floodlight relay clunk
+    const relay = this.ctx.createOscillator();
+    const rG = this.ctx.createGain();
+    relay.type = 'square';
+    relay.frequency.setValueAtTime(180, now);
+    relay.frequency.exponentialRampToValueAtTime(52, now + 0.12);
+    rG.gain.setValueAtTime(0.32, now);
+    rG.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    relay.connect(rG).connect(this.compressor);
+    relay.start(now);
+    relay.stop(now + 0.17);
+
+    // 2. Twin wailing escape klaxon horns
+    [0, 1.35].forEach((offset) => {
+      if (!this.ctx || !this.compressor) return;
+      const t = now + offset;
+      const horn = this.ctx.createOscillator();
+      const bp = this.ctx.createBiquadFilter();
+      const hG = this.ctx.createGain();
+      horn.type = 'sawtooth';
+      horn.frequency.setValueAtTime(360, t);
+      horn.frequency.linearRampToValueAtTime(620, t + 0.65);
+      horn.frequency.linearRampToValueAtTime(340, t + 1.22);
+      bp.type = 'bandpass';
+      bp.frequency.value = 1150;
+      bp.Q.value = 1.6;
+      hG.gain.setValueAtTime(0.001, t);
+      hG.gain.linearRampToValueAtTime(0.26, t + 0.15);
+      hG.gain.exponentialRampToValueAtTime(0.001, t + 1.25);
+      horn.connect(bp).connect(hG).connect(this.compressor);
+      horn.start(t);
+      horn.stop(t + 1.3);
+    });
+
+    // 3. Bittersweet warm string/pad swell as gate opens
+    [220.0, 261.63, 329.63].forEach((freq) => {
+      if (!this.ctx || !this.compressor) return;
+      const pad = this.ctx.createOscillator();
+      const lp = this.ctx.createBiquadFilter();
+      const pG = this.ctx.createGain();
+      pad.type = 'triangle';
+      pad.frequency.setValueAtTime(freq, now + 0.4);
+      lp.type = 'lowpass';
+      lp.frequency.value = 680;
+      pG.gain.setValueAtTime(0.001, now + 0.4);
+      pG.gain.linearRampToValueAtTime(0.11, now + 1.6);
+      pG.gain.exponentialRampToValueAtTime(0.001, now + 4.4);
+      pad.connect(lp).connect(pG).connect(this.compressor);
+      pad.start(now + 0.4);
+      pad.stop(now + 4.5);
+    });
+  }
+
   public playJumpscare(): void {
     this.playEelJumpscare();
   }
@@ -2135,9 +2435,13 @@ export class BackroomsAudio {
       this.ctx = null;
     }
     this.compressor = null;
+    this.ambienceDuckGain = null;
+    this.indoorReverbNode = null;
+    this.indoorReverbSendGain = null;
     this.muffleFilter = null;
     this.masterGain = null;
     this.ventGain = null;
+    this.outdoorWindGain = null;
     this.staticGain = null;
     this.droneGain = null;
     this.infraGain = null;

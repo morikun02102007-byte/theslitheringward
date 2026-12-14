@@ -71,6 +71,7 @@ export interface CrimsonSharkRig {
   rippleRingB: THREE.Mesh;
   rippleMatA: THREE.MeshBasicMaterial;
   rippleMatB: THREE.MeshBasicMaterial;
+  contactShadowMat: THREE.MeshBasicMaterial;
   pupilMaterial: THREE.MeshBasicMaterial;
   dispose: () => void;
 }
@@ -379,6 +380,24 @@ export function createLeviathanEel(textures: ProceduralTextureSet): LeviathanEel
 
     arms.push({ shoulder, elbow, side: spec.side, index: idx });
   });
+
+  // Grounded contact shadow beneath front/mid body mass
+  const eelShadowGeo = trackGeo(new THREE.PlaneGeometry(2.2, 5.2));
+  eelShadowGeo.rotateX(-Math.PI / 2);
+  const eelShadowMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: textures.contactShadowMap,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    })
+  );
+  const eelShadow = new THREE.Mesh(eelShadowGeo, eelShadowMat);
+  eelShadow.position.set(0, 0.016, -2.0);
+  root.add(eelShadow);
 
   return {
     root,
@@ -819,6 +838,24 @@ export function createTwistedNurse(textures: ProceduralTextureSet): TwistedNurse
 
   const leftLeg = buildLeg(-1);
   const rightLeg = buildLeg(1);
+
+  // Grounded contact shadow disc beneath Nurse
+  const nurseShadowGeo = trackGeo(new THREE.PlaneGeometry(1.15, 1.15));
+  nurseShadowGeo.rotateX(-Math.PI / 2);
+  const nurseShadowMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: textures.contactShadowMap,
+      transparent: true,
+      opacity: 0.74,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    })
+  );
+  const nurseShadow = new THREE.Mesh(nurseShadowGeo, nurseShadowMat);
+  nurseShadow.position.set(0, 0.016, 0);
+  root.add(nurseShadow);
 
   const rig: TwistedNurseRig = {
     root,
@@ -1465,6 +1502,24 @@ export function createCrimsonShark(textures: ProceduralTextureSet): CrimsonShark
   rippleRingB.position.set(0, 0.018, 0.45);
   root.add(rippleRingB);
 
+  // Grounded contact shadow beneath Shark torso (scales softly with submerge state)
+  const sharkShadowGeo = trackGeo(new THREE.PlaneGeometry(1.75, 3.6));
+  sharkShadowGeo.rotateX(-Math.PI / 2);
+  const contactShadowMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: textures.contactShadowMap,
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    })
+  ) as THREE.MeshBasicMaterial;
+  const sharkShadow = new THREE.Mesh(sharkShadowGeo, contactShadowMat);
+  sharkShadow.position.set(0, 0.014, 0.1);
+  root.add(sharkShadow);
+
   return {
     root,
     bodyPivot,
@@ -1477,6 +1532,7 @@ export function createCrimsonShark(textures: ProceduralTextureSet): CrimsonShark
     rippleRingB,
     rippleMatA,
     rippleMatB,
+    contactShadowMat,
     pupilMaterial,
     dispose: () => {
       geometries.forEach((g) => g.dispose());
@@ -1534,6 +1590,7 @@ export function animateCrimsonShark(
   rig.rippleMatA.opacity = (1 - r1) * 0.48 * rippleVisibility;
   rig.rippleRingB.scale.set(s2, 1, s2 * 1.35);
   rig.rippleMatB.opacity = (1 - r2) * 0.36 * rippleVisibility;
+  rig.contactShadowMat.opacity = 0.68 * (1 - submergeAmount * 0.45);
 
   return Math.sin(phase);
 }
@@ -1743,3 +1800,320 @@ export function animatePaperMapRig(
     swayX * 0.65
   );
 }
+
+export type FirstPersonHeldKind =
+  | 'none'
+  | 'flashlight'
+  | 'flare'
+  | 'bottle'
+  | 'eraser'
+  | 'sedative';
+
+export type FirstPersonInteractKind =
+  | 'none'
+  | 'pickup'
+  | 'lever'
+  | 'door'
+  | 'throw'
+  | 'sedative';
+
+export interface FirstPersonHandsRig {
+  root: THREE.Group;
+  rightArmPivot: THREE.Group;
+  flashlightGroup: THREE.Group;
+  flashlightLensMat: THREE.MeshStandardMaterial;
+  flashlightThumb: THREE.Mesh;
+  flareGroup: THREE.Group;
+  bottleGroup: THREE.Group;
+  eraserGroup: THREE.Group;
+  sedativeGroup: THREE.Group;
+  dispose: () => void;
+}
+
+/**
+ * Tactile camera-mounted First-Person forearm, gripping hand, and handheld items
+ * (Old Flashlight, Signal Flare, Glass Bottle, Chalk Eraser, Sedative Syringe)
+ * with spring-damped look sway, walking bob, sprint tuck, and interact animations.
+ */
+export function createFirstPersonHandsRig(textures: ProceduralTextureSet): FirstPersonHandsRig {
+  const root = new THREE.Group();
+  const geometries: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    geometries.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    materials.push(m);
+    return m;
+  };
+
+  const skinMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: textures.corpseSkinMap,
+      color: 0xb9a89a,
+      roughness: 0.76,
+      metalness: 0.04,
+    })
+  );
+  const sleeveMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x151a1e,
+      roughness: 0.92,
+      metalness: 0.04,
+    })
+  );
+  const darkMetalMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x262d2f,
+      roughness: 0.42,
+      metalness: 0.85,
+      clearcoat: 0.25,
+    })
+  );
+  const brassMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x9b864c,
+      roughness: 0.35,
+      metalness: 0.86,
+    })
+  );
+  const flashlightLensMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xfef3c7,
+      emissive: 0xffe4a0,
+      emissiveIntensity: 0,
+      roughness: 0.15,
+    })
+  );
+
+  const rightArmPivot = new THREE.Group();
+  rightArmPivot.position.set(0.22, -0.21, -0.34);
+  root.add(rightArmPivot);
+
+  // Dark jacket forearm + cuff
+  const sleeve = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.036, 0.052, 0.32, 10)),
+    sleeveMat
+  );
+  sleeve.position.set(0.055, -0.1, 0.18);
+  sleeve.rotation.x = Math.PI * 0.42;
+  sleeve.rotation.z = -0.18;
+  rightArmPivot.add(sleeve);
+
+  // Hand palm + wrapped fingers
+  const palm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.068, 0.072, 0.088)), skinMat);
+  palm.position.set(0.008, -0.012, 0.025);
+  rightArmPivot.add(palm);
+
+  const fingers = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.058, 0.048, 0.062)), skinMat);
+  fingers.position.set(-0.018, 0.008, -0.005);
+  fingers.rotation.z = 0.28;
+  rightArmPivot.add(fingers);
+
+  const thumb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.024, 0.028, 0.055)), skinMat);
+  thumb.position.set(-0.026, 0.034, 0.004);
+  thumb.rotation.x = -0.18;
+  rightArmPivot.add(thumb);
+
+  // 1. Old Metal Flashlight
+  const flashlightGroup = new THREE.Group();
+  const barrel = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.024, 0.026, 0.21, 12)),
+    darkMetalMat
+  );
+  barrel.rotation.x = Math.PI / 2;
+  flashlightGroup.add(barrel);
+
+  const bezel = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.036, 0.027, 0.058, 12)),
+    brassMat
+  );
+  bezel.rotation.x = Math.PI / 2;
+  bezel.position.set(0, 0, -0.115);
+  flashlightGroup.add(bezel);
+
+  const lens = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.031, 12)), flashlightLensMat);
+  lens.position.set(0, 0, -0.145);
+  lens.rotation.y = Math.PI;
+  flashlightGroup.add(lens);
+
+  const flashlightThumb = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.014, 0.012, 0.022)),
+    brassMat
+  );
+  flashlightThumb.position.set(0, 0.026, -0.03);
+  flashlightGroup.add(flashlightThumb);
+  rightArmPivot.add(flashlightGroup);
+
+  // 2. Red Signal Flare
+  const flareGroup = new THREE.Group();
+  const flareBody = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.022, 0.022, 0.22, 10)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.48 }))
+  );
+  flareBody.rotation.x = Math.PI / 2.2;
+  flareGroup.add(flareBody);
+  const flareCap = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.025, 0.024, 0.035, 10)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf97316, emissiveIntensity: 0.45 }))
+  );
+  flareCap.rotation.x = Math.PI / 2.2;
+  flareCap.position.set(0, 0.018, -0.105);
+  flareGroup.add(flareCap);
+  flareGroup.visible = false;
+  rightArmPivot.add(flareGroup);
+
+  // 3. Glass Bottle
+  const bottleGroup = new THREE.Group();
+  const bottleMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x9bd2bf,
+      roughness: 0.14,
+      metalness: 0.05,
+      clearcoat: 1.0,
+      transparent: true,
+      opacity: 0.72,
+    })
+  );
+  const bottleBase = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.034, 0.034, 0.13, 10)),
+    bottleMat
+  );
+  bottleBase.position.set(0, 0.01, -0.02);
+  bottleGroup.add(bottleBase);
+  const bottleNeck = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.015, 0.024, 0.075, 10)),
+    bottleMat
+  );
+  bottleNeck.position.set(0, 0.105, -0.02);
+  bottleGroup.add(bottleNeck);
+  bottleGroup.visible = false;
+  rightArmPivot.add(bottleGroup);
+
+  // 4. Chalkboard Eraser
+  const eraserGroup = new THREE.Group();
+  const eraserWood = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.052, 0.036, 0.13)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0x6b4f32, roughness: 0.85 }))
+  );
+  eraserWood.position.set(0, 0.015, -0.03);
+  eraserGroup.add(eraserWood);
+  eraserGroup.visible = false;
+  rightArmPivot.add(eraserGroup);
+
+  // 5. Sedative Ampoule / Syringe
+  const sedativeGroup = new THREE.Group();
+  const syrTube = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.013, 0.013, 0.11, 10)),
+    trackMat(new THREE.MeshPhysicalMaterial({ color: 0x7dd3fc, emissive: 0x0284c7, emissiveIntensity: 0.45, roughness: 0.2 }))
+  );
+  syrTube.rotation.x = Math.PI / 2.3;
+  syrTube.position.set(0, 0.018, -0.04);
+  sedativeGroup.add(syrTube);
+  sedativeGroup.visible = false;
+  rightArmPivot.add(sedativeGroup);
+
+  return {
+    root,
+    rightArmPivot,
+    flashlightGroup,
+    flashlightLensMat,
+    flashlightThumb,
+    flareGroup,
+    bottleGroup,
+    eraserGroup,
+    sedativeGroup,
+    dispose: () => {
+      geometries.forEach((g) => g.dispose());
+      materials.forEach((m) => m.dispose());
+    },
+  };
+}
+
+export function animateFirstPersonHandsRig(
+  rig: FirstPersonHandsRig,
+  heldKind: FirstPersonHeldKind,
+  flashlightOn: boolean,
+  elapsed: number,
+  movingSpeed: number,
+  sprinting: boolean,
+  crouching: boolean,
+  swayX: number,
+  swayY: number,
+  equipAmount: number,
+  interactProgress: number,
+  interactKind: FirstPersonInteractKind,
+  hideForOverlay: boolean
+): void {
+  if (hideForOverlay || heldKind === 'none' || equipAmount <= 0.02) {
+    rig.root.visible = false;
+    return;
+  }
+
+  rig.root.visible = true;
+  rig.flashlightGroup.visible = heldKind === 'flashlight';
+  rig.flareGroup.visible = heldKind === 'flare';
+  rig.bottleGroup.visible = heldKind === 'bottle';
+  rig.eraserGroup.visible = heldKind === 'eraser';
+  rig.sedativeGroup.visible = heldKind === 'sedative';
+
+  rig.flashlightLensMat.emissiveIntensity = flashlightOn ? 2.4 : 0.0;
+  rig.flashlightThumb.position.z = flashlightOn ? -0.036 : -0.022;
+
+  // Stride bob & idle breathing
+  const moving = movingSpeed > 0.2;
+  const bobRate = sprinting ? 11.4 : crouching ? 5.2 : 7.8;
+  const bobAmp = moving ? (sprinting ? 0.015 : 0.0085) : 0.0018;
+  const bobX = Math.sin(elapsed * bobRate * 0.5) * bobAmp * (moving ? 1.15 : 0.45);
+  const bobY = Math.abs(Math.cos(elapsed * bobRate * 0.5)) * -bobAmp + Math.sin(elapsed * 1.8) * 0.0016;
+
+  // Sprint tuck: pull item inward across torso & tilt downward
+  const sprintBlend = sprinting && moving ? 1.0 : 0.0;
+  const crouchBlend = crouching ? 1.0 : 0.0;
+  const holsterOffset = (1 - equipAmount) * -0.18;
+
+  // Tactile interaction reach/pull animation
+  const actWave = interactProgress > 0 ? Math.sin(interactProgress * Math.PI) : 0;
+  let interactX = 0;
+  let interactY = 0;
+  let interactZ = 0;
+  let interactRotX = 0;
+  let interactRotY = 0;
+
+  if (interactKind === 'lever') {
+    interactY = -actWave * 0.055;
+    interactZ = -actWave * 0.06;
+    interactRotX = -actWave * 0.42;
+  } else if (interactKind === 'pickup') {
+    interactY = -actWave * 0.045;
+    interactZ = -actWave * 0.075;
+    interactRotX = -actWave * 0.25;
+  } else if (interactKind === 'door') {
+    interactX = -actWave * 0.04;
+    interactZ = -actWave * 0.085;
+    interactRotY = actWave * 0.28;
+  } else if (interactKind === 'throw') {
+    interactY = actWave * 0.06;
+    interactZ = -actWave * 0.12;
+    interactRotX = actWave * 0.55;
+  } else if (interactKind === 'sedative') {
+    interactX = -actWave * 0.075;
+    interactY = actWave * 0.05;
+    interactRotX = actWave * 0.36;
+  }
+
+  rig.rightArmPivot.position.set(
+    0.215 - sprintBlend * 0.065 + bobX + swayX * 0.022 + interactX,
+    -0.205 - sprintBlend * 0.032 - crouchBlend * 0.012 + holsterOffset + bobY + swayY * 0.022 + interactY,
+    -0.345 + sprintBlend * 0.035 + interactZ
+  );
+
+  rig.rightArmPivot.rotation.set(
+    -0.06 - sprintBlend * 0.28 + swayY * 0.26 + interactRotX + (1 - equipAmount) * -0.45,
+    0.09 + sprintBlend * 0.52 - swayX * 0.34 + interactRotY,
+    -0.06 + sprintBlend * 0.32 - swayX * 0.18
+  );
+}
+
