@@ -47,6 +47,22 @@ export default function VhsHud({ hud }: VhsHudProps) {
       <div className="studio-film-grain absolute inset-[-4%] opacity-[0.045]" />
       <div className="vhs-scanlines absolute inset-0 opacity-28" />
 
+      {hud.phase === 'jumpscare' && hud.killedBy === 'centipede' && (
+        <div
+          aria-hidden="true"
+          className="centipede-blood-splatter pointer-events-none fixed inset-0 z-20"
+        >
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_48%,rgba(120,8,12,0.12)_18%,rgba(95,4,8,0.58)_68%,rgba(35,0,2,0.88)_100%)]" />
+          <div className="absolute top-[10%] left-[12%] w-40 h-48 rounded-full bg-[radial-gradient(circle,rgba(148,12,16,0.9)_0%,rgba(96,5,8,0.75)_45%,transparent_72%)] blur-[1px]" />
+          <div className="absolute top-[16%] right-[10%] w-48 h-44 rounded-full bg-[radial-gradient(circle,rgba(136,10,14,0.88)_0%,rgba(88,4,8,0.68)_48%,transparent_74%)] blur-[1px]" />
+          <div className="absolute bottom-[14%] left-[18%] w-52 h-40 rounded-full bg-[radial-gradient(circle,rgba(125,8,12,0.85)_0%,rgba(74,3,6,0.62)_50%,transparent_74%)] blur-[1px]" />
+          <div className="absolute bottom-[18%] right-[16%] w-44 h-44 rounded-full bg-[radial-gradient(circle,rgba(142,10,14,0.86)_0%,rgba(82,4,8,0.64)_48%,transparent_72%)] blur-[1px]" />
+          <div className="absolute top-0 left-[22%] w-3 h-[42vh] bg-gradient-to-b from-[#6f060a]/90 via-[#960c12]/75 to-transparent rounded-b-full" />
+          <div className="absolute top-0 left-[68%] w-2.5 h-[52vh] bg-gradient-to-b from-[#7a070b]/90 via-[#a10d14]/70 to-transparent rounded-b-full" />
+          <div className="absolute top-0 right-[18%] w-4 h-[35vh] bg-gradient-to-b from-[#5d0407]/90 via-[#88080c]/75 to-transparent rounded-b-full" />
+        </div>
+      )}
+
       {showHudOverlay && (
         <div
           className={`relative w-full h-full flex flex-col items-center justify-end pb-10 sm:pb-12 px-6 ${

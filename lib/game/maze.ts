@@ -57,6 +57,15 @@ export interface FloodedRect {
   waterY: number;
 }
 
+export interface DryLedgeRect {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  height: number;
+  stepAxis?: 'x+' | 'x-' | 'z+' | 'z-';
+}
+
 export interface WorldItemSpawn {
   id: string;
   kind: WorldItemKind;
@@ -105,7 +114,7 @@ export interface MirrorPlacement {
   rotationY: number;
   nx: number;
   nz: number;
-  kind: 'nurse' | 'shark';
+  kind: 'centipede' | 'shark';
 }
 
 export interface HospitalDoorPlacement {
@@ -124,9 +133,10 @@ export interface MazeData {
   fenceMask: boolean[][];
   asphaltMask: boolean[][];
   floodedRects: FloodedRect[];
+  dryLedges: DryLedgeRect[];
   playerStart: WorldPoint;
   eelStart: WorldPoint;
-  nurseStart: WorldPoint;
+  centipedeStart: WorldPoint;
   sharkStart: WorldPoint;
   exitWorldPos: WorldPoint;
   exitNormal: { x: number; z: number };
@@ -145,6 +155,7 @@ export interface MazeData {
   streetLamps: StreetLampPlacement[];
   patrolWaypoints: WorldPoint[];
   sharkWaypoints: WorldPoint[];
+  piranhaWaypoints: WorldPoint[];
   hospitalPatrolWaypoints: WorldPoint[];
   courtyardPatrolWaypoints: WorldPoint[];
   bloodSpots: WorldPoint[];
@@ -201,6 +212,21 @@ export function isFloodedAt(x: number, z: number, rects: FloodedRect[]): boolean
     }
   }
   return false;
+}
+
+export function getDryLedgeHeightAt(x: number, z: number, ledges: DryLedgeRect[]): number {
+  let best = 0;
+  for (let i = 0; i < ledges.length; i++) {
+    const l = ledges[i];
+    if (x >= l.minX && x <= l.maxX && z >= l.minZ && z <= l.maxZ) {
+      if (l.height > best) best = l.height;
+    }
+  }
+  return best;
+}
+
+export function isOnDryLedge(x: number, z: number, ledges: DryLedgeRect[]): boolean {
+  return getDryLedgeHeightAt(x, z, ledges) > 0.05;
 }
 
 export function isLobbyCell(gx: number, gz: number): boolean {
@@ -650,13 +676,149 @@ export function generateMaze(
 
   const cMin = gridToWorld(7, 12);
   const cMax = gridToWorld(21, 58);
+  const westBreachA = gridToWorld(21, 36);
+  const westBreachB = gridToWorld(37, 37);
+  const spinePuddleA = gridToWorld(37, 37);
+  const spinePuddleB = gridToWorld(37, 46);
+  const eastPuddleB = gridToWorld(44, 37);
+
   const floodedRects: FloodedRect[] = [
+    // Flooded Underground Tunnel & Morgue Culvert (ankle-deep dark water)
     {
       minX: cMin.x - CELL_SIZE * 0.5,
       maxX: cMax.x + CELL_SIZE * 0.5,
       minZ: cMin.z - CELL_SIZE * 0.5,
       maxZ: cMax.z + CELL_SIZE * 0.5,
       waterY: 0.08,
+    },
+    // Connected Wet Hospital Cross-Corridor Puddle (West Breach -> Central Junction)
+    {
+      minX: westBreachA.x - CELL_SIZE * 0.5,
+      maxX: westBreachB.x + 1.45,
+      minZ: westBreachB.z - 1.45,
+      maxZ: westBreachB.z + 1.45,
+      waterY: 0.068,
+    },
+    // Wet Hospital South Spine Drainage Puddle
+    {
+      minX: spinePuddleA.x - 1.35,
+      maxX: spinePuddleA.x + 1.35,
+      minZ: spinePuddleA.z - 1.2,
+      maxZ: spinePuddleB.z + 1.2,
+      waterY: 0.068,
+    },
+    // Wet Hospital East Cross-Corridor Puddle
+    {
+      minX: spinePuddleA.x,
+      maxX: eastPuddleB.x + 1.2,
+      minZ: spinePuddleA.z - 1.3,
+      maxZ: spinePuddleA.z + 1.3,
+      waterY: 0.068,
+    },
+  ];
+
+  // Dry Hospital Stairs & Elevated Concrete Ledges (safe refuge above water)
+  const wStair = gridToWorld(22, 37);
+  const nStair = gridToWorld(11, 12);
+  const sStair = gridToWorld(19, 57);
+  const morgueStep = gridToWorld(7, 20);
+  const pumpStep = gridToWorld(7, 50);
+  const midLedgeA = gridToWorld(10, 29);
+  const midLedgeB = gridToWorld(19, 26);
+  const midLedgeC = gridToWorld(19, 44);
+  const hospLedgeA = gridToWorld(29, 36);
+  const hospLedgeB = gridToWorld(36, 42);
+
+  const dryLedges: DryLedgeRect[] = [
+    // West Hospital Threshold Stairs (leading up from flooded culvert into Hospital)
+    {
+      minX: wStair.x - 1.3,
+      maxX: wStair.x + 2.4,
+      minZ: wStair.z - 1.9,
+      maxZ: wStair.z + 1.9,
+      height: 0.28,
+      stepAxis: 'x-',
+    },
+    // North Culvert Exit Stairs -> Misty Pine Courtyard
+    {
+      minX: nStair.x - 2.6,
+      maxX: nStair.x + 2.6,
+      minZ: nStair.z - 2.6,
+      maxZ: nStair.z + 1.2,
+      height: 0.28,
+      stepAxis: 'z+',
+    },
+    // South Culvert Drain Stairs -> Substation Road
+    {
+      minX: sStair.x - 2.4,
+      maxX: sStair.x + 2.4,
+      minZ: sStair.z - 1.1,
+      maxZ: sStair.z + 2.6,
+      height: 0.28,
+      stepAxis: 'z-',
+    },
+    // Morgue Supervisor Office Threshold Step (Master Key entrance)
+    {
+      minX: morgueStep.x - 2.2,
+      maxX: morgueStep.x + 1.1,
+      minZ: morgueStep.z - 2.8,
+      maxZ: morgueStep.z + 2.8,
+      height: 0.26,
+      stepAxis: 'x+',
+    },
+    // Flooded Pump Alcove Dry Platform (Generator #2)
+    {
+      minX: pumpStep.x - 2.2,
+      maxX: pumpStep.x + 1.1,
+      minZ: pumpStep.z - 2.8,
+      maxZ: pumpStep.z + 2.8,
+      height: 0.26,
+      stepAxis: 'x+',
+    },
+    // Mid-Tunnel Concrete Maintenance Ledge A
+    {
+      minX: midLedgeA.x - 1.35,
+      maxX: midLedgeA.x + 1.35,
+      minZ: midLedgeA.z - 1.65,
+      maxZ: midLedgeA.z + 1.65,
+      height: 0.28,
+      stepAxis: 'z+',
+    },
+    // Mid-Tunnel Concrete Maintenance Ledge B
+    {
+      minX: midLedgeB.x - 1.35,
+      maxX: midLedgeB.x + 1.35,
+      minZ: midLedgeB.z - 1.65,
+      maxZ: midLedgeB.z + 1.65,
+      height: 0.28,
+      stepAxis: 'z+',
+    },
+    // Mid-Tunnel Concrete Maintenance Ledge C
+    {
+      minX: midLedgeC.x - 1.35,
+      maxX: midLedgeC.x + 1.35,
+      minZ: midLedgeC.z - 1.65,
+      maxZ: midLedgeC.z + 1.65,
+      height: 0.28,
+      stepAxis: 'z-',
+    },
+    // Hospital Wet Corridor Side Step Ledge (West-Central)
+    {
+      minX: hospLedgeA.x - 1.5,
+      maxX: hospLedgeA.x + 1.5,
+      minZ: hospLedgeA.z + 0.65,
+      maxZ: hospLedgeA.z + 2.1,
+      height: 0.25,
+      stepAxis: 'z+',
+    },
+    // Hospital Wet Spine Concrete Step Bench
+    {
+      minX: hospLedgeB.x + 0.7,
+      maxX: hospLedgeB.x + 2.15,
+      minZ: hospLedgeB.z - 1.4,
+      maxZ: hospLedgeB.z + 1.4,
+      height: 0.25,
+      stepAxis: 'x+',
     },
   ];
 
@@ -808,6 +970,12 @@ export function generateMaze(
     addItem('flare', fp.x, 0.12, fp.z);
   });
 
+  // Rusted Revolver (.38) near West Hospital Flooded Breach & Guardhouse Watchtower
+  const revHospitalWp = gridToWorld(28, 36);
+  addItem('revolver', revHospitalWp.x, 0.14, revHospitalWp.z);
+  const revGuardWp = gridToWorld(32, 66);
+  addItem('revolver', revGuardWp.x, 0.14, revGuardWp.z);
+
   const usedCellKey = new Set<string>();
   const pickCell = (pool: { gx: number; gz: number }[]): WorldPoint | null => {
     for (let tries = 0; tries < 40; tries++) {
@@ -917,7 +1085,7 @@ export function generateMaze(
             rotationY: rotY,
             nx: Math.round(Math.sin(rotY)),
             nz: Math.round(Math.cos(rotY)),
-            kind: mirrors.length % 2 === 0 ? 'nurse' : 'shark',
+            kind: mirrors.length % 2 === 0 ? 'centipede' : 'shark',
           });
         } else if (rProp < 0.34 && wallPosters.length < 16) {
           wallPosters.push({
@@ -943,7 +1111,7 @@ export function generateMaze(
       if (hospitalDoors.length >= 12) break;
       if (grid[gz][gx] !== 0 || isLobbyCell(gx, gz)) continue;
       if (gx >= 34 && gx <= 40 && gz >= 25 && gz <= 36) continue;
-      if (gx === 37 && gz === 44) continue; // Keep Nurse spawn clear
+      if (gx === 37 && gz === 44) continue; // Keep Centipede spawn clear
 
       const wallN = grid[gz - 1][gx] === 1;
       const wallS = grid[gz + 1][gx] === 1;
@@ -1010,7 +1178,7 @@ export function generateMaze(
 
   // 6. Monster Spawns & Zone Patrol Waypoints
   const eelStart = gridToWorld(56, 30);
-  const nurseStart = gridToWorld(37, 44);
+  const centipedeStart = gridToWorld(37, 44);
   const sharkStart = gridToWorld(11, 36);
 
   const hospitalPatrolWaypoints: WorldPoint[] = [
@@ -1032,12 +1200,40 @@ export function generateMaze(
   ];
 
   const sharkWaypoints: WorldPoint[] = [
-    gridToWorld(10, 16),
+    gridToWorld(10, 14),
+    gridToWorld(11, 23),
     gridToWorld(11, 36),
-    gridToWorld(10, 52),
-    gridToWorld(19, 24),
-    gridToWorld(19, 48),
-    gridToWorld(28, 37),
+    gridToWorld(10, 50),
+    gridToWorld(19, 18),
+    gridToWorld(19, 37),
+    gridToWorld(19, 53),
+    gridToWorld(25, 37),
+    gridToWorld(30, 37),
+    gridToWorld(37, 37),
+    gridToWorld(37, 45),
+    gridToWorld(45, 37),
+    gridToWorld(28, 46),
+    gridToWorld(46, 46),
+  ];
+
+  const piranhaWaypoints: WorldPoint[] = [
+    gridToWorld(10, 16),
+    gridToWorld(10, 26),
+    gridToWorld(11, 36),
+    gridToWorld(10, 46),
+    gridToWorld(11, 54),
+    gridToWorld(18, 20),
+    gridToWorld(19, 32),
+    gridToWorld(19, 38),
+    gridToWorld(19, 50),
+    gridToWorld(14, 23),
+    gridToWorld(14, 37),
+    gridToWorld(14, 50),
+    gridToWorld(26, 37),
+    gridToWorld(33, 37),
+    gridToWorld(37, 37),
+    gridToWorld(37, 43),
+    gridToWorld(41, 37),
   ];
 
   const patrolWaypoints: WorldPoint[] = [
@@ -1053,9 +1249,10 @@ export function generateMaze(
     fenceMask,
     asphaltMask,
     floodedRects,
+    dryLedges,
     playerStart,
     eelStart,
-    nurseStart,
+    centipedeStart,
     sharkStart,
     exitWorldPos,
     exitNormal,
@@ -1074,6 +1271,7 @@ export function generateMaze(
     streetLamps,
     patrolWaypoints,
     sharkWaypoints,
+    piranhaWaypoints,
     hospitalPatrolWaypoints,
     courtyardPatrolWaypoints,
     bloodSpots,

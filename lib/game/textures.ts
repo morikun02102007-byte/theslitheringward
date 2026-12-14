@@ -47,12 +47,13 @@ export interface ProceduralTextureSet {
   corpseSkinNormal: THREE.CanvasTexture;
   corpseSkinRoughness: THREE.CanvasTexture;
 
-  nurseBandageMap: THREE.CanvasTexture;
-  nurseBandageNormal: THREE.CanvasTexture;
-  nurseBandageAo: THREE.CanvasTexture;
+  centipedeChitinMap: THREE.CanvasTexture;
+  centipedeChitinNormal: THREE.CanvasTexture;
+  centipedeChitinRoughness: THREE.CanvasTexture;
 
-  nurseScrubMap: THREE.CanvasTexture;
-  nurseScrubNormal: THREE.CanvasTexture;
+  centipedeFaceMap: THREE.CanvasTexture;
+  centipedeFaceNormal: THREE.CanvasTexture;
+  centipedeFaceRoughness: THREE.CanvasTexture;
 
   sharkSkinMap: THREE.CanvasTexture;
   sharkSkinNormal: THREE.CanvasTexture;
@@ -63,7 +64,7 @@ export interface ProceduralTextureSet {
 
   mirrorGrimeMap: THREE.CanvasTexture;
   reflectionSharkMap: THREE.CanvasTexture;
-  reflectionNurseMap: THREE.CanvasTexture;
+  reflectionCentipedeMap: THREE.CanvasTexture;
 
   exitLockedMap: THREE.CanvasTexture;
   exitUnlockedMap: THREE.CanvasTexture;
@@ -1760,142 +1761,157 @@ function drawCorpseSkin(maxAnisotropy: number): {
   };
 }
 
-function drawNurseBandage(maxAnisotropy: number): {
+/**
+ * 512x512 Glossy Dark Crimson-Black Chitin Carapace Texture for The Hospital Centipede.
+ */
+function drawCentipedeChitin(maxAnisotropy: number): {
   map: THREE.CanvasTexture;
   normal: THREE.CanvasTexture;
-  ao: THREE.CanvasTexture;
+  roughness: THREE.CanvasTexture;
 } {
   const size = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
+  const cCanvas = document.createElement('canvas');
+  cCanvas.width = size;
+  cCanvas.height = size;
+  const ctx = cCanvas.getContext('2d')!;
 
   const hCanvas = document.createElement('canvas');
   hCanvas.width = size;
   hCanvas.height = size;
   const hCtx = hCanvas.getContext('2d')!;
 
-  const aCanvas = document.createElement('canvas');
-  aCanvas.width = size;
-  aCanvas.height = size;
-  const aCtx = aCanvas.getContext('2d')!;
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = size;
+  rCanvas.height = size;
+  const rCtx = rCanvas.getContext('2d')!;
 
   const rand = mulberry32(78321);
 
-  ctx.fillStyle = '#c5beb0';
+  const grad = ctx.createLinearGradient(0, 0, size, 0);
+  grad.addColorStop(0, '#0f0304');
+  grad.addColorStop(0.25, '#2b0609');
+  grad.addColorStop(0.5, '#3f080d');
+  grad.addColorStop(0.75, '#250508');
+  grad.addColorStop(1, '#0d0203');
+  ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
-  hCtx.fillStyle = '#929292';
-  hCtx.fillRect(0, 0, size, size);
-  aCtx.fillStyle = '#efefef';
-  aCtx.fillRect(0, 0, size, size);
 
-  for (let i = -8; i < 16; i++) {
-    const y = i * 44;
-    ctx.strokeStyle = 'rgba(82, 74, 62, 0.45)';
-    ctx.lineWidth = 5;
+  hCtx.fillStyle = '#868686';
+  hCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(44, 44, 44)';
+  rCtx.fillRect(0, 0, size, size);
+
+  // Overlapping transverse chitin armor plate seams & ridges
+  for (let row = 0; row < 10; row++) {
+    const y = (row / 10) * size;
+    ctx.strokeStyle = 'rgba(10, 1, 2, 0.85)';
+    ctx.lineWidth = 6;
     ctx.beginPath();
     ctx.moveTo(0, y);
-    ctx.lineTo(size, y + 72);
+    ctx.quadraticCurveTo(size * 0.5, y + 18, size, y);
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(222, 216, 200, 0.35)';
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(130, 22, 26, 0.42)';
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(0, y + 7);
-    ctx.lineTo(size, y + 79);
+    ctx.moveTo(0, y + 6);
+    ctx.quadraticCurveTo(size * 0.5, y + 24, size, y + 6);
     ctx.stroke();
 
-    hCtx.strokeStyle = '#404040';
-    hCtx.lineWidth = 6;
+    hCtx.strokeStyle = '#383838';
+    hCtx.lineWidth = 8;
     hCtx.beginPath();
     hCtx.moveTo(0, y);
-    hCtx.lineTo(size, y + 72);
+    hCtx.quadraticCurveTo(size * 0.5, y + 18, size, y);
     hCtx.stroke();
 
-    aCtx.strokeStyle = '#606060';
-    aCtx.lineWidth = 8;
-    aCtx.beginPath();
-    aCtx.moveTo(0, y);
-    aCtx.lineTo(size, y + 72);
-    aCtx.stroke();
+    rCtx.strokeStyle = 'rgb(110, 110, 110)';
+    rCtx.lineWidth = 7;
+    rCtx.beginPath();
+    rCtx.moveTo(0, y);
+    rCtx.quadraticCurveTo(size * 0.5, y + 18, size, y);
+    rCtx.stroke();
   }
 
-  ctx.fillStyle = 'rgba(70, 62, 52, 0.08)';
-  hCtx.fillStyle = 'rgba(70, 70, 70, 0.25)';
-  for (let y = 0; y < size; y += 8) {
-    ctx.fillRect(0, y, size, 2);
-    hCtx.fillRect(0, y, size, 2);
-  }
-  for (let x = 0; x < size; x += 8) {
-    ctx.fillRect(x, 0, 2, size);
-    hCtx.fillRect(x, 0, 2, size);
-  }
-
-  for (let i = 0; i < 32; i++) {
-    const bx = rand() * size;
-    const by = rand() * size;
-    const br = 18 + rand() * 68;
-    const g = ctx.createRadialGradient(bx, by, 2, bx, by, br);
-    g.addColorStop(0, `rgba(92, 12, 14, ${0.55 + rand() * 0.3})`);
-    g.addColorStop(0.55, 'rgba(68, 12, 12, 0.35)');
+  // Wet arterial mottling & micro insectile carapace pits
+  for (let i = 0; i < 120; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const rad = 6 + rand() * 28;
+    const g = ctx.createRadialGradient(x, y, 1, x, y, rad);
+    g.addColorStop(0, rand() > 0.4 ? 'rgba(92, 8, 12, 0.45)' : 'rgba(12, 2, 3, 0.55)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(bx, by, br, 0, Math.PI * 2);
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
     ctx.fill();
+
+    hCtx.fillStyle = rand() > 0.5 ? '#a2a2a2' : '#646464';
+    hCtx.beginPath();
+    hCtx.arc(x, y, 2 + rand() * 3.5, 0, Math.PI * 2);
+    hCtx.fill();
   }
 
-  const nCanvas = heightCanvasToNormalCanvas(hCanvas, 2.5);
+  // Glossy central dorsal ridge
+  rCtx.fillStyle = 'rgb(20, 20, 20)';
+  rCtx.fillRect(size * 0.34, 0, size * 0.32, size);
+
+  addMicroGrain(hCtx, size, rand, 14);
+  const nCanvas = heightCanvasToNormalCanvas(hCanvas, 3.0);
 
   return {
-    map: configureTexture(canvas, 1, 1, maxAnisotropy, true),
+    map: configureTexture(cCanvas, 1, 1, maxAnisotropy, true),
     normal: configureTexture(nCanvas, 1, 1, maxAnisotropy, false),
-    ao: configureTexture(aCanvas, 1, 1, maxAnisotropy, false),
+    roughness: configureTexture(rCanvas, 1, 1, maxAnisotropy, false),
   };
 }
 
-function drawNurseScrub(maxAnisotropy: number): {
+/**
+ * 512x512 Pale Cracked Porcelain Human Face Mask for The Hospital Centipede.
+ */
+function drawPorcelainMask(maxAnisotropy: number): {
   map: THREE.CanvasTexture;
   normal: THREE.CanvasTexture;
+  roughness: THREE.CanvasTexture;
 } {
   const size = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
+  const cCanvas = document.createElement('canvas');
+  cCanvas.width = size;
+  cCanvas.height = size;
+  const ctx = cCanvas.getContext('2d')!;
 
   const hCanvas = document.createElement('canvas');
   hCanvas.width = size;
   hCanvas.height = size;
   const hCtx = hCanvas.getContext('2d')!;
 
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = size;
+  rCanvas.height = size;
+  const rCtx = rCanvas.getContext('2d')!;
+
   const rand = mulberry32(55210);
 
-  ctx.fillStyle = '#9aa89e';
+  // Cold bone-pale porcelain base
+  const pGrad = ctx.createRadialGradient(size * 0.5, size * 0.46, 30, size * 0.5, size * 0.5, 290);
+  pGrad.addColorStop(0, '#eae3d7');
+  pGrad.addColorStop(0.65, '#cfc5b7');
+  pGrad.addColorStop(1, '#7c6d64');
+  ctx.fillStyle = pGrad;
   ctx.fillRect(0, 0, size, size);
-  hCtx.fillStyle = '#808080';
+
+  hCtx.fillStyle = '#929292';
   hCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(34, 34, 34)';
+  rCtx.fillRect(0, 0, size, size);
 
-  for (let i = 0; i < 64; i++) {
-    const x = rand() * size;
-    const y = rand() * size;
-    const w = 12 + rand() * 64;
-    const h = 4 + rand() * 14;
-    ctx.fillStyle = `rgba(52, 60, 54, ${0.12 + rand() * 0.18})`;
-    ctx.fillRect(x, y, w, h);
-
-    hCtx.fillStyle = rand() > 0.5 ? '#a8a8a8' : '#5c5c5c';
-    hCtx.fillRect(x, y, w, h);
-  }
-
-  for (let i = 0; i < 36; i++) {
+  // Grime & dried blood stains along cheekbones & chin
+  for (let i = 0; i < 34; i++) {
     const bx = rand() * size;
     const by = rand() * size;
-    const br = 12 + rand() * 54;
+    const br = 16 + rand() * 58;
     const g = ctx.createRadialGradient(bx, by, 2, bx, by, br);
-    g.addColorStop(0, `rgba(98, 14, 16, ${0.62 + rand() * 0.28})`);
-    g.addColorStop(0.6, 'rgba(64, 14, 14, 0.25)');
+    g.addColorStop(0, rand() > 0.45 ? 'rgba(90, 12, 14, 0.34)' : 'rgba(62, 54, 48, 0.28)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -1903,12 +1919,41 @@ function drawNurseScrub(maxAnisotropy: number): {
     ctx.fill();
   }
 
-  addMicroGrain(hCtx, size, rand, 18);
-  const nCanvas = heightCanvasToNormalCanvas(hCanvas, 2.0);
+  // Deep hairline porcelain fractures across forehead, cheeks, and hollow orbits
+  for (let c = 0; c < 18; c++) {
+    let cx = size * (0.25 + rand() * 0.5);
+    let cy = size * (0.15 + rand() * 0.7);
+    ctx.strokeStyle = `rgba(20, 14, 14, ${0.55 + rand() * 0.35})`;
+    ctx.lineWidth = 1.2 + rand() * 1.8;
+    hCtx.strokeStyle = '#282828';
+    hCtx.lineWidth = 2.4;
+    rCtx.strokeStyle = 'rgb(165, 165, 165)';
+    rCtx.lineWidth = 2.8;
+    ctx.beginPath();
+    hCtx.beginPath();
+    rCtx.beginPath();
+    ctx.moveTo(cx, cy);
+    hCtx.moveTo(cx, cy);
+    rCtx.moveTo(cx, cy);
+    for (let s = 0; s < 6; s++) {
+      cx += (rand() - 0.5) * 44;
+      cy += (rand() - 0.5) * 44;
+      ctx.lineTo(cx, cy);
+      hCtx.lineTo(cx, cy);
+      rCtx.lineTo(cx, cy);
+    }
+    ctx.stroke();
+    hCtx.stroke();
+    rCtx.stroke();
+  }
+
+  addMicroGrain(hCtx, size, rand, 10);
+  const nCanvas = heightCanvasToNormalCanvas(hCanvas, 2.8);
 
   return {
-    map: configureTexture(canvas, 1, 1, maxAnisotropy, true),
+    map: configureTexture(cCanvas, 1, 1, maxAnisotropy, true),
     normal: configureTexture(nCanvas, 1, 1, maxAnisotropy, false),
+    roughness: configureTexture(rCanvas, 1, 1, maxAnisotropy, false),
   };
 }
 
@@ -2147,7 +2192,7 @@ function drawMirrorGrime(maxAnisotropy: number): THREE.CanvasTexture {
 /**
  * 512x512 Eerie Ghostly Reflection Decal for Mirror / Window Scares.
  */
-function drawReflectionScare(kind: 'shark' | 'nurse', maxAnisotropy: number): THREE.CanvasTexture {
+function drawReflectionScare(kind: 'shark' | 'centipede', maxAnisotropy: number): THREE.CanvasTexture {
   const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -2156,22 +2201,22 @@ function drawReflectionScare(kind: 'shark' | 'nurse', maxAnisotropy: number): TH
 
   ctx.clearRect(0, 0, size, size);
 
-  // Dark silhouette shoulders/torso emerging from behind mirror frame
+  // Dark silhouette emerging behind mirror frame
   const bgGrad = ctx.createRadialGradient(size * 0.5, size * 0.45, 20, size * 0.5, size * 0.52, 230);
-  bgGrad.addColorStop(0, kind === 'shark' ? 'rgba(95, 8, 12, 0.88)' : 'rgba(24, 30, 32, 0.92)');
+  bgGrad.addColorStop(0, kind === 'shark' ? 'rgba(95, 8, 12, 0.88)' : 'rgba(38, 6, 8, 0.92)');
   bgGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, size, size);
 
-  ctx.fillStyle = kind === 'shark' ? '#4a0608' : '#14191a';
+  ctx.fillStyle = kind === 'shark' ? '#4a0608' : '#1a0406';
   ctx.beginPath();
   ctx.ellipse(size * 0.5, size * 0.86, 155, 130, 0, Math.PI, Math.PI * 2);
   ctx.fill();
 
   // Head silhouette
-  ctx.fillStyle = kind === 'shark' ? '#a85a5a' : '#b7c2bc';
+  ctx.fillStyle = kind === 'shark' ? '#a85a5a' : '#ddd4c8';
   ctx.beginPath();
-  ctx.ellipse(size * 0.5, size * 0.42, 68, 88, kind === 'nurse' ? 0.18 : 0, 0, Math.PI * 2);
+  ctx.ellipse(size * 0.5, size * 0.42, 68, 88, kind === 'centipede' ? -0.14 : 0, 0, Math.PI * 2);
   ctx.fill();
 
   if (kind === 'shark') {
@@ -2212,30 +2257,51 @@ function drawReflectionScare(kind: 'shark' | 'nurse', maxAnisotropy: number): TH
       ctx.fill();
     }
   } else {
-    // Nurse: tilted bandage face, glowing pale slits, bloody mouth smear, crooked cap
+    // Centipede: pale cracked porcelain mask, hollow soot-black eye sockets, curved mandibles & antennae
     ctx.save();
     ctx.translate(size * 0.5, size * 0.42);
-    ctx.rotate(0.18);
-    ctx.fillStyle = '#f2f5f3';
-    ctx.fillRect(-38, -108, 76, 30);
-    ctx.fillStyle = '#6c0d10';
-    ctx.fillRect(-10, -103, 20, 6);
-    ctx.fillRect(-3, -108, 6, 16);
+    ctx.rotate(-0.14);
 
-    ctx.fillStyle = '#090c0c';
+    // Chitin antennae
+    ctx.strokeStyle = '#2c0508';
+    ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.arc(-22, -12, 10, 0, Math.PI * 2);
-    ctx.arc(22, -12, 10, 0, Math.PI * 2);
+    ctx.moveTo(-24, -76);
+    ctx.quadraticCurveTo(-68, -135, -110, -118);
+    ctx.moveTo(24, -76);
+    ctx.quadraticCurveTo(68, -135, 110, -118);
+    ctx.stroke();
+
+    // Porcelain fracture lines
+    ctx.strokeStyle = '#1c1212';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-18, -72);
+    ctx.lineTo(-10, -28);
+    ctx.lineTo(-26, 8);
+    ctx.moveTo(28, -44);
+    ctx.lineTo(14, 16);
+    ctx.stroke();
+
+    // Deep hollow black eye voids
+    ctx.fillStyle = '#050203';
+    ctx.beginPath();
+    ctx.ellipse(-24, -10, 15, 19, -0.1, 0, Math.PI * 2);
+    ctx.ellipse(24, -10, 15, 19, 0.1, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = '#d9fff8';
+    // Twin serrated crimson-black mandibles below chin
+    ctx.fillStyle = '#2c0407';
     ctx.beginPath();
-    ctx.arc(-22, -12, 3, 0, Math.PI * 2);
-    ctx.arc(22, -12, 3, 0, Math.PI * 2);
+    ctx.moveTo(-34, 62);
+    ctx.quadraticCurveTo(-52, 118, -12, 128);
+    ctx.quadraticCurveTo(-22, 92, -14, 64);
     ctx.fill();
-
-    ctx.fillStyle = '#52090c';
-    ctx.fillRect(-26, 24, 52, 18);
+    ctx.beginPath();
+    ctx.moveTo(34, 62);
+    ctx.quadraticCurveTo(52, 118, 12, 128);
+    ctx.quadraticCurveTo(22, 92, 14, 64);
+    ctx.fill();
     ctx.restore();
   }
 
@@ -2256,13 +2322,13 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   const curtain = drawPrivacyCurtain(maxAnisotropy);
   const eelSkin = drawEelSkin(maxAnisotropy);
   const corpseSkin = drawCorpseSkin(maxAnisotropy);
-  const nurseBandage = drawNurseBandage(maxAnisotropy);
-  const nurseScrub = drawNurseScrub(maxAnisotropy);
+  const centipedeChitin = drawCentipedeChitin(maxAnisotropy);
+  const centipedeFace = drawPorcelainMask(maxAnisotropy);
   const sharkSkin = drawSharkSkin(maxAnisotropy);
   const sharkFace = drawSharkFace(maxAnisotropy);
   const mirrorGrimeMap = drawMirrorGrime(maxAnisotropy);
   const reflectionSharkMap = drawReflectionScare('shark', maxAnisotropy);
-  const reflectionNurseMap = drawReflectionScare('nurse', maxAnisotropy);
+  const reflectionCentipedeMap = drawReflectionScare('centipede', maxAnisotropy);
   const exitLockedMap = drawExitSign(maxAnisotropy, false);
   const exitUnlockedMap = drawExitSign(maxAnisotropy, true);
   const wardSignMaps = [
@@ -2355,12 +2421,13 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     corpseSkinNormal: corpseSkin.normal,
     corpseSkinRoughness: corpseSkin.roughness,
 
-    nurseBandageMap: nurseBandage.map,
-    nurseBandageNormal: nurseBandage.normal,
-    nurseBandageAo: nurseBandage.ao,
+    centipedeChitinMap: centipedeChitin.map,
+    centipedeChitinNormal: centipedeChitin.normal,
+    centipedeChitinRoughness: centipedeChitin.roughness,
 
-    nurseScrubMap: nurseScrub.map,
-    nurseScrubNormal: nurseScrub.normal,
+    centipedeFaceMap: centipedeFace.map,
+    centipedeFaceNormal: centipedeFace.normal,
+    centipedeFaceRoughness: centipedeFace.roughness,
 
     sharkSkinMap: sharkSkin.map,
     sharkSkinNormal: sharkSkin.normal,
@@ -2371,7 +2438,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
 
     mirrorGrimeMap,
     reflectionSharkMap,
-    reflectionNurseMap,
+    reflectionCentipedeMap,
 
     exitLockedMap,
     exitUnlockedMap,
@@ -2433,11 +2500,12 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       corpseSkin.map.dispose();
       corpseSkin.normal.dispose();
       corpseSkin.roughness.dispose();
-      nurseBandage.map.dispose();
-      nurseBandage.normal.dispose();
-      nurseBandage.ao.dispose();
-      nurseScrub.map.dispose();
-      nurseScrub.normal.dispose();
+      centipedeChitin.map.dispose();
+      centipedeChitin.normal.dispose();
+      centipedeChitin.roughness.dispose();
+      centipedeFace.map.dispose();
+      centipedeFace.normal.dispose();
+      centipedeFace.roughness.dispose();
       sharkSkin.map.dispose();
       sharkSkin.normal.dispose();
       sharkSkin.roughness.dispose();
@@ -2445,7 +2513,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       sharkFace.normal.dispose();
       mirrorGrimeMap.dispose();
       reflectionSharkMap.dispose();
-      reflectionNurseMap.dispose();
+      reflectionCentipedeMap.dispose();
       exitLockedMap.dispose();
       exitUnlockedMap.dispose();
       wardSignMaps.forEach((t) => t.dispose());

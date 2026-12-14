@@ -561,7 +561,7 @@ export default function GameOverlays({
                 ? t.gameover.killedByEel
                 : hud.killedBy === 'shark'
                   ? t.gameover.killedByShark
-                  : t.gameover.killedByNurse}
+                  : t.gameover.killedByCentipede}
             </p>
           </div>
 

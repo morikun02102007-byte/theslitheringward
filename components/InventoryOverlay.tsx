@@ -2,6 +2,7 @@
 
 import {
   BatteryCharging,
+  Crosshair,
   Eraser,
   Flame,
   Flashlight,
@@ -22,6 +23,7 @@ export type UsableInventoryKind =
   | 'battery'
   | 'sedative'
   | 'map'
+  | 'revolver'
   | 'bottle'
   | 'eraser'
   | 'flare';
@@ -110,6 +112,21 @@ export default function InventoryOverlay({
       icon: <Map className="w-5 h-5" aria-hidden="true" />,
       actionLabel: tInv.actions.holdMap,
       usableKind: 'map',
+    });
+  }
+
+  if (hud.hasRevolver) {
+    items.push({
+      id: 'revolver',
+      name: tNames.revolver,
+      description: tInv.descriptions.revolver,
+      badge: `${hud.revolverAmmo} / 6`,
+      accentClass: hud.revolverEquipped
+        ? 'border-red-400/65 text-red-200'
+        : 'border-amber-300/40 text-amber-100',
+      icon: <Crosshair className="w-5 h-5" aria-hidden="true" />,
+      actionLabel: tInv.actions.equip,
+      usableKind: 'revolver',
     });
   }
 

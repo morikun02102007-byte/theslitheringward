@@ -15,7 +15,7 @@ export type GamePhase =
 
 export type EntityAlertState = 'patrol' | 'investigate' | 'chase';
 
-export type MonsterType = 'eel' | 'nurse' | 'shark';
+export type MonsterType = 'eel' | 'centipede' | 'shark';
 export type KillerKind = MonsterType;
 
 export interface WorldPoint {
@@ -31,6 +31,7 @@ export type WorldItemKind =
   | 'map'
   | 'sedative'
   | 'flare'
+  | 'revolver'
   | 'bottle'
   | 'eraser';
 
@@ -67,6 +68,9 @@ export interface OpenWorldSaveData {
   batteriesCount: number;
   sedativesCount: number;
   flaresCount: number;
+  hasRevolver?: boolean;
+  revolverAmmo?: number;
+  revolverEquipped?: boolean;
   throwablesQueue: ('bottle' | 'eraser')[];
   hasMap: boolean;
   hasMasterKey: boolean;
@@ -74,6 +78,8 @@ export interface OpenWorldSaveData {
   collectedItemIds: string[];
   elapsedSeconds: number;
   sanity: number;
+  bleeding?: boolean;
+  bleedTimer?: number;
   savedAt: number;
 }
 
@@ -103,6 +109,9 @@ export interface HudSnapshot {
   hasMap: boolean;
   hasMasterKey: boolean;
   flaresCount: number;
+  hasRevolver: boolean;
+  revolverAmmo: number;
+  revolverEquipped: boolean;
   bottlesCount: number;
   erasersCount: number;
   throwablesCount: number;
@@ -121,6 +130,9 @@ export interface HudSnapshot {
   entityState: EntityAlertState;
   distortionLevel: number;
   sanity: number;
+  bleeding: boolean;
+  piranhaFrenzy: boolean;
+  piranhaBiteIntensity: number;
   killedBy: MonsterType | null;
   promptMessage: string | null;
   bestTimeSeconds: number | null;

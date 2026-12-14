@@ -1128,15 +1128,15 @@ export class BackroomsAudio {
     }
   }
 
-  public playAggroSting(killerKind: 'eel' | 'nurse' | 'shark'): void {
+  public playAggroSting(killerKind: 'eel' | 'centipede' | 'shark'): void {
     if (!this.ctx || !this.compressor) return;
     this.triggerDucking(0.28, 0.7, 0.9);
     const now = this.ctx.currentTime;
 
-    // 1. Dissonant Horror Violin Screech (detuned cluster of 3 high-pitch saws with micro glissando)
+    // 1. Dissonant Horror Violin / Insectoid Screech (detuned cluster of 3 high-pitch saws)
     const screechCluster =
-      killerKind === 'nurse'
-        ? [1180, 1225, 1540]
+      killerKind === 'centipede'
+        ? [1320, 1465, 1980]
         : killerKind === 'shark'
           ? [740, 815, 1085]
           : [980, 1040, 1310];
@@ -1179,7 +1179,7 @@ export class BackroomsAudio {
   }
 
   public playMonsterBurstLunge(
-    killerKind: 'eel' | 'nurse' | 'shark',
+    killerKind: 'eel' | 'centipede' | 'shark',
     x: number,
     y: number,
     z: number,
@@ -1191,23 +1191,10 @@ export class BackroomsAudio {
     if (!panner) return;
     const now = this.ctx.currentTime;
 
-    if (killerKind === 'nurse') {
-      // Violent high-speed bone saw screech + shrieking intake
-      [1920, 2450].forEach((freq) => {
-        if (!this.ctx) return;
-        const osc = this.ctx.createOscillator();
-        const g = this.ctx.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(freq, now);
-        osc.frequency.linearRampToValueAtTime(freq * 1.3, now + 0.15);
-        osc.frequency.exponentialRampToValueAtTime(450, now + 0.7);
-
-        g.gain.setValueAtTime(0.32, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
-        osc.connect(g).connect(panner);
-        osc.start(now);
-        osc.stop(now + 0.72);
-      });
+    if (killerKind === 'centipede') {
+      // Violent insectoid shriek + frenzied chitin mandible snap
+      this.playCentipedeShriek(x, y, z, occluded);
+      this.playCentipedeChitter(x, y, z, 4, occluded, true);
     } else if (killerKind === 'shark') {
       // Guttural crimson-jawed shark lunge roar
       const roar = this.ctx.createOscillator();
@@ -1319,7 +1306,7 @@ export class BackroomsAudio {
     wet.start(now, 0, 0.28);
   }
 
-  public playFootstep(sprinting: boolean, crouching = false): void {
+  public playFootstep(sprinting: boolean, crouching = false, inWater = false): void {
     if (!this.ctx || !this.noiseBuffer || !this.compressor) return;
     const now = this.ctx.currentTime;
     const crouchScale = crouching ? 0.35 : 1.0;
@@ -1342,17 +1329,18 @@ export class BackroomsAudio {
     scuff.buffer = this.noiseBuffer;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.value = sprinting ? 1350 : 960;
-    filter.Q.value = 1.2;
+    filter.frequency.value = inWater ? (sprinting ? 1750 : 1220) : sprinting ? 1350 : 960;
+    filter.Q.value = inWater ? 0.85 : 1.2;
     const scuffGain = this.ctx.createGain();
-    scuffGain.gain.setValueAtTime((sprinting ? 0.065 : 0.032) * crouchScale, now);
-    scuffGain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    const waterScale = inWater ? (sprinting ? 2.4 : 1.55) : 1.0;
+    scuffGain.gain.setValueAtTime((sprinting ? 0.065 : 0.032) * crouchScale * waterScale, now);
+    scuffGain.gain.exponentialRampToValueAtTime(0.001, now + (inWater ? 0.16 : 0.07));
 
     scuff.connect(filter).connect(scuffGain).connect(this.compressor);
     if (this.indoorReverbSendGain && this.indoorReverbEnabled) {
       scuffGain.connect(this.indoorReverbSendGain);
     }
-    scuff.start(now, Math.random() * 0.8, 0.08);
+    scuff.start(now, Math.random() * 0.8, inWater ? 0.18 : 0.08);
   }
 
   public playFlashlightClick(on: boolean): void {
@@ -1525,69 +1513,152 @@ export class BackroomsAudio {
     cord.stop(now + 0.6);
   }
 
-  public playNurseScrape(
+  /**
+   * Spatialized 3D tiny chitin claw taps scuttling rapidly across hospital tiles/walls/ceiling.
+   */
+  public playCentipedeSkitter(
     x: number,
     y: number,
     z: number,
     distance: number,
-    occluded = false
+    occluded = false,
+    fast = false
   ): void {
-    if (!this.ctx || !this.noiseBuffer || distance > 24) return;
-    const panner = this.createSpatialPanner(x, y, z, 2.0, 24, 1.25, occluded);
+    if (!this.ctx || !this.noiseBuffer || distance > 25) return;
+    const panner = this.createSpatialPanner(x, y, z, 2.0, 25, 1.2, occluded);
     if (!panner) return;
     const now = this.ctx.currentTime;
+    const tapCount = fast ? 6 : 4;
+    const tapSpacing = fast ? 0.028 : 0.044;
 
-    // Metallic surgical bone-saw screech across linoleum
-    const screech = this.ctx.createOscillator();
-    screech.type = 'sawtooth';
-    screech.frequency.setValueAtTime(940 + Math.random() * 180, now);
-    screech.frequency.linearRampToValueAtTime(1520, now + 0.14);
-    screech.frequency.linearRampToValueAtTime(780, now + 0.34);
+    for (let i = 0; i < tapCount; i++) {
+      const t = now + i * tapSpacing + Math.random() * 0.012;
+      const tap = this.ctx.createBufferSource();
+      tap.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2400 + Math.random() * 1400, t);
+      bp.Q.value = 3.2;
 
-    const bp = this.ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 1850;
-    bp.Q.value = 4.6;
+      const g = this.ctx.createGain();
+      const peak = (fast ? 0.22 : 0.14) * (0.75 + Math.random() * 0.45);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(peak, t + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.032);
 
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.16, now + 0.03);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
-
-    screech.connect(bp).connect(g).connect(panner);
-    screech.start(now);
-    screech.stop(now + 0.38);
-
-    const sparks = this.ctx.createBufferSource();
-    sparks.buffer = this.noiseBuffer;
-    const hp = this.ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 2600;
-    const sG = this.ctx.createGain();
-    sG.gain.setValueAtTime(0.14, now);
-    sG.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
-    sparks.connect(hp).connect(sG).connect(panner);
-    sparks.start(now, Math.random() * 0.4, 0.26);
+      tap.connect(bp).connect(g).connect(panner);
+      tap.start(t, Math.random() * 0.4, 0.036);
+    }
   }
 
-  public playNurseSnap(x: number, y: number, z: number): void {
+  /**
+   * Rapid, hair-raising clicking/chittering mandible sound (3D HRTF PannerNode).
+   */
+  public playCentipedeChitter(
+    x: number,
+    y: number,
+    z: number,
+    distance: number,
+    occluded = false,
+    intense = false
+  ): void {
+    if (!this.ctx || !this.noiseBuffer || distance > 26) return;
+    const panner = this.createSpatialPanner(x, y, z, 2.2, 26, 1.15, occluded);
+    if (!panner) return;
+    const now = this.ctx.currentTime;
+    const clicks = intense ? 6 : 4;
+    const stride = intense ? 0.034 : 0.056;
+
+    for (let i = 0; i < clicks; i++) {
+      const t = now + i * stride + Math.random() * 0.01;
+      const osc = this.ctx.createOscillator();
+      const bp = this.ctx.createBiquadFilter();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      const baseF = 1650 + Math.random() * 1150;
+      osc.frequency.setValueAtTime(baseF, t);
+      osc.frequency.exponentialRampToValueAtTime(baseF * 0.42, t + 0.028);
+
+      bp.type = 'bandpass';
+      bp.frequency.value = 2600 + i * 180;
+      bp.Q.value = 2.8;
+
+      g.gain.setValueAtTime(intense ? 0.34 : 0.21, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.032);
+      osc.connect(bp).connect(g).connect(panner);
+      osc.start(t);
+      osc.stop(t + 0.036);
+
+      // Dry chitin click transient
+      const snap = this.ctx.createBufferSource();
+      snap.buffer = this.noiseBuffer;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 3200;
+      const sg = this.ctx.createGain();
+      sg.gain.setValueAtTime(intense ? 0.25 : 0.14, t);
+      sg.gain.exponentialRampToValueAtTime(0.001, t + 0.022);
+      snap.connect(hp).connect(sg).connect(panner);
+      snap.start(t, Math.random() * 0.3, 0.025);
+    }
+  }
+
+  /**
+   * Sharp insectoid shriek emitted when alerted by sound, flashlight, or bursting from ambush.
+   */
+  public playCentipedeShriek(
+    x: number,
+    y: number,
+    z: number,
+    occluded = false
+  ): void {
     if (!this.ctx || !this.noiseBuffer) return;
-    const panner = this.createSpatialPanner(x, y, z, 2.2, 26, 1.15);
+    const panner = this.createSpatialPanner(x, y, z, 2.5, 30, 1.08, occluded);
     if (!panner) return;
     const now = this.ctx.currentTime;
 
-    // Crisp dry bone-crack on 180-degree head snap
-    const crack = this.ctx.createBufferSource();
-    crack.buffer = this.noiseBuffer;
+    const carrier = this.ctx.createOscillator();
+    const mod = this.ctx.createOscillator();
+    const modGain = this.ctx.createGain();
     const bp = this.ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 2100;
-    bp.Q.value = 1.6;
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.45, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
-    crack.connect(bp).connect(g).connect(panner);
-    crack.start(now, 0, 0.08);
+
+    carrier.type = 'sawtooth';
+    carrier.frequency.setValueAtTime(1280, now);
+    carrier.frequency.linearRampToValueAtTime(2650, now + 0.09);
+    carrier.frequency.exponentialRampToValueAtTime(790, now + 0.52);
+
+    mod.type = 'square';
+    mod.frequency.setValueAtTime(94, now);
+    modGain.gain.setValueAtTime(420, now);
+
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2550, now);
+    bp.Q.value = 2.4;
+
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.38, now + 0.022);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.56);
+
+    mod.connect(modGain).connect(carrier.frequency);
+    carrier.connect(bp).connect(g).connect(panner);
+    mod.start(now);
+    carrier.start(now);
+    mod.stop(now + 0.58);
+    carrier.stop(now + 0.58);
+
+    // Hissing chitin air burst
+    const hiss = this.ctx.createBufferSource();
+    hiss.buffer = this.noiseBuffer;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.value = 3400;
+    hp.Q.value = 1.6;
+    const hg = this.ctx.createGain();
+    hg.gain.setValueAtTime(0.26, now);
+    hg.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    hiss.connect(hp).connect(hg).connect(panner);
+    hiss.start(now, 0, 0.38);
   }
 
   public playItemPickup(
@@ -1736,50 +1807,76 @@ export class BackroomsAudio {
     burst.stop(hitTime + 1.75);
   }
 
-  public playNurseJumpscare(): void {
+  public playCentipedeJumpscare(): void {
     if (!this.ctx || !this.compressor || !this.noiseBuffer) return;
     // Stage 1 (0..0.4s) is DEAD SILENCE
     const hitTime = this.ctx.currentTime + 0.4;
 
-    // 1. Piercing Sub-Bass Drop
+    // 1. Massive Sub-Bass Swarm Impact
     const sub = this.ctx.createOscillator();
     const subGain = this.ctx.createGain();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(145, hitTime);
-    sub.frequency.exponentialRampToValueAtTime(30, hitTime + 0.9);
-    subGain.gain.setValueAtTime(0.92, hitTime);
-    subGain.gain.exponentialRampToValueAtTime(0.001, hitTime + 1.6);
+    sub.frequency.setValueAtTime(140, hitTime);
+    sub.frequency.exponentialRampToValueAtTime(26, hitTime + 1.0);
+    subGain.gain.setValueAtTime(0.95, hitTime);
+    subGain.gain.exponentialRampToValueAtTime(0.001, hitTime + 1.7);
     sub.connect(subGain).connect(this.compressor);
     sub.start(hitTime);
-    sub.stop(hitTime + 1.65);
+    sub.stop(hitTime + 1.75);
 
-    // 2. Piercing Surgical EKG Flatline Shriek + Metallic Discord
-    [1860, 1985, 930].forEach((freq, idx) => {
-      if (!this.ctx || !this.compressor) return;
-      const osc = this.ctx.createOscillator();
+    // 2. Piercing FM Insectoid Shriek
+    const carrier = this.ctx.createOscillator();
+    const mod = this.ctx.createOscillator();
+    const modGain = this.ctx.createGain();
+    const shriekGain = this.ctx.createGain();
+    carrier.type = 'sawtooth';
+    carrier.frequency.setValueAtTime(1480, hitTime);
+    carrier.frequency.linearRampToValueAtTime(2560, hitTime + 0.14);
+    carrier.frequency.exponentialRampToValueAtTime(640, hitTime + 1.55);
+
+    mod.type = 'square';
+    mod.frequency.setValueAtTime(108, hitTime);
+    modGain.gain.setValueAtTime(560, hitTime);
+
+    shriekGain.gain.setValueAtTime(0.58, hitTime);
+    shriekGain.gain.exponentialRampToValueAtTime(0.001, hitTime + 1.65);
+
+    mod.connect(modGain).connect(carrier.frequency);
+    carrier.connect(shriekGain).connect(this.compressor);
+    mod.start(hitTime);
+    carrier.start(hitTime);
+    mod.stop(hitTime + 1.7);
+    carrier.stop(hitTime + 1.7);
+
+    // 3. Frenzied Mandible Snaps & Swarming Chitin Claws over Lens
+    for (let i = 0; i < 12; i++) {
+      const t = hitTime + i * 0.085;
+      const snap = this.ctx.createBufferSource();
+      snap.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2200 + (i % 3) * 650, t);
+      bp.Q.value = 2.0;
       const g = this.ctx.createGain();
-      osc.type = idx === 2 ? 'sawtooth' : 'sine';
-      osc.frequency.setValueAtTime(freq, hitTime);
-      osc.frequency.linearRampToValueAtTime(freq * 1.08, hitTime + 0.25);
-      g.gain.setValueAtTime(idx === 2 ? 0.48 : 0.26, hitTime);
-      g.gain.exponentialRampToValueAtTime(0.001, hitTime + 1.85);
-      osc.connect(g).connect(this.compressor);
-      osc.start(hitTime);
-      osc.stop(hitTime + 1.9);
-    });
+      g.gain.setValueAtTime(0.55 * (1 - i * 0.055), t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
+      snap.connect(bp).connect(g).connect(this.compressor);
+      snap.start(t, Math.random() * 0.3, 0.07);
+    }
 
-    // 3. Static / Bone-Saw Slash Burst
+    // 4. Wet Gore & Lens Splatter Burst
     const burst = this.ctx.createBufferSource();
     burst.buffer = this.noiseBuffer;
     const hp = this.ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 720;
+    hp.type = 'bandpass';
+    hp.frequency.value = 1050;
+    hp.Q.value = 0.85;
     const bG = this.ctx.createGain();
-    bG.gain.setValueAtTime(0.86, hitTime);
-    bG.gain.exponentialRampToValueAtTime(0.001, hitTime + 1.5);
+    bG.gain.setValueAtTime(0.88, hitTime);
+    bG.gain.exponentialRampToValueAtTime(0.001, hitTime + 1.45);
     burst.connect(hp).connect(bG).connect(this.compressor);
     burst.start(hitTime);
-    burst.stop(hitTime + 1.55);
+    burst.stop(hitTime + 1.5);
   }
 
   public playSharkWaterRipple(
@@ -2187,6 +2284,149 @@ export class BackroomsAudio {
     hG.gain.exponentialRampToValueAtTime(0.002, now + 3.2);
     hiss.connect(bp).connect(hG).connect(panner);
     hiss.start(now, 0, 3.25);
+  }
+
+  public playRevolverShot(): void {
+    if (!this.ctx || !this.compressor || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+
+    // 1. Deafening .38 caliber muzzle crack
+    const crack = this.ctx.createBufferSource();
+    crack.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1650, now);
+    bp.frequency.exponentialRampToValueAtTime(240, now + 0.32);
+    bp.Q.value = 0.7;
+    const cG = this.ctx.createGain();
+    cG.gain.setValueAtTime(1.0, now);
+    cG.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    crack.connect(bp).connect(cG).connect(this.compressor);
+    crack.start(now, 0, 0.5);
+
+    // 2. Heavy gun-punch low thump
+    const thump = this.ctx.createOscillator();
+    const tG = this.ctx.createGain();
+    thump.type = 'triangle';
+    thump.frequency.setValueAtTime(195, now);
+    thump.frequency.exponentialRampToValueAtTime(34, now + 0.16);
+    tG.gain.setValueAtTime(0.95, now);
+    tG.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+    thump.connect(tG).connect(this.compressor);
+    thump.start(now);
+    thump.stop(now + 0.22);
+
+    // 3. Long metallic hospital corridor echo tail
+    const echo = this.ctx.createBufferSource();
+    echo.buffer = this.noiseBuffer;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(920, now + 0.08);
+    lp.frequency.exponentialRampToValueAtTime(180, now + 1.4);
+    const eG = this.ctx.createGain();
+    eG.gain.setValueAtTime(0.001, now);
+    eG.gain.linearRampToValueAtTime(0.32, now + 0.09);
+    eG.gain.exponentialRampToValueAtTime(0.001, now + 1.45);
+    echo.connect(lp).connect(eG).connect(this.compressor);
+    echo.start(now + 0.04, 0, 1.45);
+  }
+
+  public playSharkSwarmPanicSplash(x: number, y: number, z: number): void {
+    if (!this.ctx || !this.compressor || !this.noiseBuffer) return;
+    const panner = this.createSpatialPanner(x, y, z, 3.0, 42, 0.9);
+    const dest = panner || this.compressor;
+    const now = this.ctx.currentTime;
+
+    // 3 staggered chaotic water-thrashing splashes for the 32-shark scatter
+    for (let i = 0; i < 4; i++) {
+      const t0 = now + i * 0.18;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1150 - i * 140, t0);
+      bp.frequency.exponentialRampToValueAtTime(260, t0 + 0.72);
+      bp.Q.value = 0.85;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.75 - i * 0.1, t0 + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.82);
+      src.connect(bp).connect(g).connect(dest);
+      src.start(t0, Math.random() * 0.3, 0.85);
+    }
+  }
+
+  public playPiranhaFrenzyBite(x: number, y: number, z: number): void {
+    if (!this.ctx || !this.compressor || !this.noiseBuffer) return;
+    const panner = this.createSpatialPanner(x, y, z, 1.0, 26, 0.9);
+    const dest = panner || this.compressor;
+    const now = this.ctx.currentTime;
+
+    // 1. Rapid metallic razor-teeth biting clicks (3 staggered snaps)
+    for (let i = 0; i < 3; i++) {
+      const t0 = now + i * 0.055 + Math.random() * 0.025;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      const f = 2250 + Math.random() * 1450;
+      osc.frequency.setValueAtTime(f, t0);
+      osc.frequency.exponentialRampToValueAtTime(420, t0 + 0.036);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.28, t0 + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.042);
+      osc.connect(g).connect(dest);
+      osc.start(t0);
+      osc.stop(t0 + 0.048);
+
+      // Sharp flesh-snap noise transient
+      const snap = this.ctx.createBufferSource();
+      snap.buffer = this.noiseBuffer;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'bandpass';
+      hp.frequency.value = 3200 + Math.random() * 900;
+      hp.Q.value = 2.6;
+      const sG = this.ctx.createGain();
+      sG.gain.setValueAtTime(0.2, t0);
+      sG.gain.exponentialRampToValueAtTime(0.001, t0 + 0.032);
+      snap.connect(hp).connect(sG).connect(dest);
+      snap.start(t0, Math.random() * 0.4, 0.04);
+    }
+
+    // 2. Boiling ankle-water splash burst
+    const splash = this.ctx.createBufferSource();
+    splash.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1650, now);
+    bp.frequency.exponentialRampToValueAtTime(540, now + 0.24);
+    bp.Q.value = 0.9;
+    const spG = this.ctx.createGain();
+    spG.gain.setValueAtTime(0.001, now);
+    spG.gain.linearRampToValueAtTime(0.38, now + 0.02);
+    spG.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    splash.connect(bp).connect(spG).connect(dest);
+    splash.start(now, Math.random() * 0.5, 0.28);
+  }
+
+  public playPiranhaWaterBoil(x: number, y: number, z: number, intense: boolean): void {
+    if (!this.ctx || !this.compressor || !this.noiseBuffer) return;
+    const panner = this.createSpatialPanner(x, y, z, 1.5, 24, 0.85);
+    const dest = panner || this.compressor;
+    const now = this.ctx.currentTime;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(intense ? 1450 : 920, now);
+    bp.frequency.exponentialRampToValueAtTime(intense ? 480 : 340, now + 0.28);
+    bp.Q.value = 1.25;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(intense ? 0.34 : 0.14, now + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+    src.connect(bp).connect(g).connect(dest);
+    src.start(now, Math.random() * 0.6, 0.34);
   }
 
   public playPaperMapRustle(): void {

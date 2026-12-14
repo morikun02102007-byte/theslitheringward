@@ -36,6 +36,9 @@ const INITIAL_HUD: HudSnapshot = {
   hasMap: false,
   hasMasterKey: false,
   flaresCount: 0,
+  hasRevolver: false,
+  revolverAmmo: 0,
+  revolverEquipped: false,
   bottlesCount: 0,
   erasersCount: 0,
   throwablesCount: 0,
@@ -193,6 +196,10 @@ export default function BackroomsGame() {
     engineRef.current?.throwFlare();
   }, []);
 
+  const handleFireRevolver = useCallback(() => {
+    engineRef.current?.fireRevolver();
+  }, []);
+
   const handleOpenInventory = useCallback(() => {
     engineRef.current?.openInventory();
   }, []);
@@ -293,6 +300,8 @@ export default function BackroomsGame() {
           interactPrompt={hud.interactPrompt}
           throwablesCount={hud.throwablesCount}
           flaresCount={hud.flaresCount}
+          hasRevolver={hud.hasRevolver}
+          revolverAmmo={hud.revolverAmmo}
           onMove={handleTouchMove}
           onLook={handleTouchLook}
           onLean={handleTouchLean}
@@ -302,6 +311,7 @@ export default function BackroomsGame() {
           onInteract={handleInteract}
           onThrow={handleThrow}
           onThrowFlare={handleThrowFlare}
+          onFireRevolver={handleFireRevolver}
           onOpenInventory={handleOpenInventory}
           onPause={handlePause}
         />

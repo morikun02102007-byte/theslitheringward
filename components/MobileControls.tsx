@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronsDown,
+  Crosshair,
   Flame,
   Flashlight,
   Hand,
@@ -27,6 +28,8 @@ interface MobileControlsProps {
   interactPrompt: string | null;
   throwablesCount: number;
   flaresCount: number;
+  hasRevolver: boolean;
+  revolverAmmo: number;
   onMove: (x: number, y: number, sprinting: boolean) => void;
   onLook: (dx: number, dy: number) => void;
   onLean: (dir: -1 | 0 | 1) => void;
@@ -36,6 +39,7 @@ interface MobileControlsProps {
   onInteract: () => void;
   onThrow: () => void;
   onThrowFlare: () => void;
+  onFireRevolver: () => void;
   onOpenInventory: () => void;
   onPause: () => void;
 }
@@ -55,6 +59,8 @@ export default function MobileControls({
   interactPrompt,
   throwablesCount,
   flaresCount,
+  hasRevolver,
+  revolverAmmo,
   onMove,
   onLook,
   onLean,
@@ -64,6 +70,7 @@ export default function MobileControls({
   onInteract,
   onThrow,
   onThrowFlare,
+  onFireRevolver,
   onOpenInventory,
   onPause,
 }: MobileControlsProps) {
@@ -448,9 +455,35 @@ export default function MobileControls({
         <Pause className="w-5 h-5" aria-hidden="true" />
       </button>
 
-      {/* Bottom-Right Secondary Action Buttons: Flare, Throw (if available) & Flashlight */}
-      {(flaresCount > 0 || throwablesCount > 0 || hasFlashlight) && (
+      {/* Bottom-Right Secondary Action Buttons: Revolver, Flare, Throw & Flashlight */}
+      {(hasRevolver || flaresCount > 0 || throwablesCount > 0 || hasFlashlight) && (
         <div className="z-50 fixed bottom-[24px] right-[92px] flex items-center gap-2.5 pointer-events-none">
+          {hasRevolver && (
+            <button
+              type="button"
+              onTouchStart={(e) => e.stopPropagation()}
+              onTouchMove={(e) => e.stopPropagation()}
+              onTouchEnd={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onFireRevolver();
+              }}
+              className={`pointer-events-auto w-14 h-14 min-w-[56px] min-h-[56px] rounded-full flex flex-col items-center justify-center gap-0.5 border cursor-pointer ${
+                revolverAmmo > 0
+                  ? 'border-amber-300/70 bg-amber-600/25 text-amber-100'
+                  : 'border-[#d8f3ff]/20 bg-[#090d0c]/50 text-[#d8f3ff]/45'
+              }`}
+              style={{ touchAction: 'manipulation' }}
+              aria-label={t.shoot}
+            >
+              <Crosshair className="w-4 h-4" aria-hidden="true" />
+              <span className="font-mono text-[9px] font-semibold tracking-wider whitespace-nowrap">
+                {t.shoot} ({revolverAmmo})
+              </span>
+            </button>
+          )}
+
           {flaresCount > 0 && (
             <button
               type="button"

@@ -1,8 +1,10 @@
 import * as THREE from 'three';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ensureAoUv1, ProceduralTextureSet } from './textures';
 import { EntityAlertState } from './types';
+
+export const SHARK_SWARM_COUNT = 32;
+export const PIRANHA_SWARM_COUNT = 70;
 
 export interface LeviathanArm {
   shoulder: THREE.Group;
@@ -25,30 +27,43 @@ export interface LeviathanEelRig {
   dispose: () => void;
 }
 
-export interface TwistedNurseRig {
+export interface CentipedeLeg {
+  hip: THREE.Group;
+  knee: THREE.Group;
+  side: -1 | 1;
+  index: number;
+}
+
+export interface CentipedeSegment {
+  group: THREE.Group;
+  carapace: THREE.Mesh;
+  leftLeg: CentipedeLeg;
+  rightLeg: CentipedeLeg;
+}
+
+export interface CentipedeTrailPoint {
+  x: number;
+  y: number;
+  z: number;
+  nx: number;
+  ny: number;
+  nz: number;
+}
+
+export interface HospitalCentipedeRig {
   root: THREE.Group;
-  proceduralGroup: THREE.Group;
-  customGroup: THREE.Group;
-  customModel: THREE.Group | null;
-  customSwayPivot: THREE.Group | null;
-  customHat: THREE.Object3D | null;
-  mixer: THREE.AnimationMixer | null;
-  isCustomLoaded: boolean;
-  pelvis: THREE.Group;
-  spine: THREE.Group;
-  neckPivot: THREE.Group;
-  headGroup: THREE.Group;
-  leftShoulder: THREE.Group;
-  leftElbow: THREE.Group;
-  rightShoulder: THREE.Group;
-  rightElbow: THREE.Group;
-  leftHip: THREE.Group;
-  leftKnee: THREE.Group;
-  rightHip: THREE.Group;
-  rightKnee: THREE.Group;
-  sawTipMarker: THREE.Object3D;
-  tatteredHem: THREE.Mesh[];
-  eyeMaterial: THREE.MeshBasicMaterial;
+  segments: CentipedeSegment[];
+  headPivot: THREE.Group;
+  leftMandible: THREE.Group;
+  rightMandible: THREE.Group;
+  leftAntenna: THREE.Group;
+  rightAntenna: THREE.Group;
+  leftCercus: THREE.Mesh;
+  rightCercus: THREE.Mesh;
+  contactShadow: THREE.Mesh;
+  contactShadowMat: THREE.MeshBasicMaterial;
+  trail: CentipedeTrailPoint[];
+  trailActiveCount: number;
   dispose: () => void;
 }
 
@@ -73,6 +88,22 @@ export interface CrimsonSharkRig {
   rippleMatB: THREE.MeshBasicMaterial;
   contactShadowMat: THREE.MeshBasicMaterial;
   pupilMaterial: THREE.MeshBasicMaterial;
+  dispose: () => void;
+}
+
+export interface CrimsonSharkSwarmRig {
+  root: THREE.Group;
+  bodyMesh: THREE.InstancedMesh;
+  headMesh: THREE.InstancedMesh;
+  rippleMesh: THREE.InstancedMesh;
+  swimStateAttr: THREE.InstancedBufferAttribute;
+  dispose: () => void;
+}
+
+export interface PiranhaSwarmRig {
+  root: THREE.Group;
+  mesh: THREE.InstancedMesh;
+  swimStateAttr: THREE.InstancedBufferAttribute;
   dispose: () => void;
 }
 
@@ -539,69 +570,33 @@ export function animateLeviathanEel(
   return Math.sin(phase);
 }
 
-interface NurseGLTFData {
-  scene: THREE.Group;
-  animations: THREE.AnimationClip[];
-}
+const CENTIPEDE_SEGMENT_COUNT = 16;
+const CENTIPEDE_SEGMENT_SPACING = 0.175; // 16 segments => ~2.80m total body length
+const CENTIPEDE_TRAIL_CAPACITY = 56;
+const CENTIPEDE_TRAIL_STEP = 0.08;
 
-let cachedNurseData: NurseGLTFData | null = null;
-let nurseLoadingPromise: Promise<NurseGLTFData | null> | null = null;
-
-export async function loadCustomNurseModel(): Promise<NurseGLTFData | null> {
-  if (cachedNurseData) return cachedNurseData;
-  if (nurseLoadingPromise) return nurseLoadingPromise;
-
-  nurseLoadingPromise = new Promise((resolve) => {
-    try {
-      const loader = new GLTFLoader();
-      try {
-        const dracoLoader = new DRACOLoader();
-        dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
-        loader.setDRACOLoader(dracoLoader);
-      } catch {
-        // Optional DRACO fallback
-      }
-
-      loader.load(
-        '/models/nurse.glb',
-        (gltf) => {
-          cachedNurseData = {
-            scene: gltf.scene,
-            animations: gltf.animations || [],
-          };
-          resolve(cachedNurseData);
-        },
-        undefined,
-        (err) => {
-          console.warn('Nurse GLB failed to load, falling back to procedural rig:', err);
-          resolve(null);
-        }
-      );
-    } catch (err) {
-      console.warn('GLTFLoader error, falling back to procedural rig:', err);
-      resolve(null);
-    }
-  });
-
-  return nurseLoadingPromise;
-}
+// Pre-allocated zero-GC scratch math objects for centipede kinematics
+const _cpFwd = new THREE.Vector3();
+const _cpRight = new THREE.Vector3();
+const _cpUp = new THREE.Vector3();
+const _cpPos = new THREE.Vector3();
+const _cpLook = new THREE.Vector3();
+const _cpCamFwd = new THREE.Vector3();
+const _cpCamUp = new THREE.Vector3();
+const _cpCamRight = new THREE.Vector3();
+const _cpBasis = new THREE.Matrix4();
+const _cpQuat = new THREE.Quaternion();
+const _cpInvParentQuat = new THREE.Quaternion();
 
 /**
- * Monster 2: "The Twisted Nurse" — Custom 3D GLB model with full procedural horror animation,
- * limping gait, forward hunch, sound-snap head turns, spastic micro-twitches, and procedural fallback.
+ * Monster 2: "The Hospital Centipede" (Con Rết Mặt Người)
+ * - 2.8m long, 16 articulated crimson-black chitin segments
+ * - 32 scuttling sharp insect legs (16 left/right pairs)
+ * - Pale cracked porcelain human face mask with hollow black eyes & twitching mandibles
+ * - Smoothly crawls across hospital floors, walls, and ceilings
  */
-export function createTwistedNurse(textures: ProceduralTextureSet): TwistedNurseRig {
+export function createHospitalCentipede(textures: ProceduralTextureSet): HospitalCentipedeRig {
   const root = new THREE.Group();
-  const proceduralGroup = new THREE.Group();
-  root.add(proceduralGroup);
-
-  const customGroup = new THREE.Group();
-  customGroup.visible = false;
-  root.add(customGroup);
-
-  const customSwayPivot = new THREE.Group();
-  customGroup.add(customSwayPivot);
-  let rigDisposed = false;
 
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
@@ -616,484 +611,693 @@ export function createTwistedNurse(textures: ProceduralTextureSet): TwistedNurse
     return m;
   };
 
-  const scrubMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      map: textures.nurseScrubMap,
-      normalMap: textures.nurseScrubNormal,
-      normalScale: new THREE.Vector2(0.85, 0.85),
-      roughness: 0.88,
-      metalness: 0.04,
-    })
-  );
-
-  const bandageMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      map: textures.nurseBandageMap,
-      normalMap: textures.nurseBandageNormal,
-      normalScale: new THREE.Vector2(0.95, 0.95),
-      aoMap: textures.nurseBandageAo,
-      aoMapIntensity: 0.85,
-      roughness: 0.86,
-      metalness: 0.02,
-    })
-  );
-
-  const gauntFleshMat = trackMat(
+  const chitinMat = trackMat(
     new THREE.MeshPhysicalMaterial({
-      map: textures.corpseSkinMap,
-      normalMap: textures.corpseSkinNormal,
-      roughnessMap: textures.corpseSkinRoughness,
-      color: 0x9aa39e,
-      roughness: 0.95,
-      metalness: 0.04,
-      clearcoat: 0.48,
-      clearcoatRoughness: 0.22,
+      map: textures.centipedeChitinMap,
+      normalMap: textures.centipedeChitinNormal,
+      normalScale: new THREE.Vector2(1.05, 1.05),
+      roughnessMap: textures.centipedeChitinRoughness,
+      color: 0x6e0b10,
+      roughness: 0.34,
+      metalness: 0.22,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.16,
     })
   );
 
-  const crimsonGrinMat = trackMat(
+  const bellyMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x3b0608,
+      color: 0x160406,
+      roughness: 0.62,
+      metalness: 0.14,
+    })
+  );
+
+  const legChitinMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x2a0508,
       roughness: 0.28,
-      metalness: 0.06,
+      metalness: 0.28,
+      clearcoat: 0.7,
+      clearcoatRoughness: 0.18,
     })
   );
 
-  const rustSteelMat = trackMat(
+  const clawMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: textures.rustMetalMap,
-      normalMap: textures.rustMetalNormal,
-      normalScale: new THREE.Vector2(1.0, 1.0),
-      roughnessMap: textures.rustMetalRoughness,
-      metalnessMap: textures.rustMetalMetalness,
-      aoMap: textures.rustMetalAo,
-      aoMapIntensity: 0.85,
-      roughness: 1.0,
-      metalness: 0.85,
+      color: 0x0b0203,
+      roughness: 0.2,
+      metalness: 0.45,
     })
   );
 
-  const eyeMaterial = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: 0xf7dede,
-    })
-  ) as THREE.MeshBasicMaterial;
-
-  const irisMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: 0x450a0a,
+  const porcelainMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      map: textures.centipedeFaceMap,
+      normalMap: textures.centipedeFaceNormal,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughnessMap: textures.centipedeFaceRoughness,
+      color: 0xe6ddd0,
+      roughness: 0.24,
+      metalness: 0.04,
+      clearcoat: 0.88,
+      clearcoatRoughness: 0.1,
     })
   );
 
-  // 1. Pelvis & Tattered Skirt (Procedural Fallback)
-  const pelvis = new THREE.Group();
-  pelvis.position.set(0, 1.12, 0);
-  proceduralGroup.add(pelvis);
+  const hollowEyeMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0x020102,
+    })
+  );
 
-  const waist = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.13, 0.19, 0.34, 8)), scrubMat);
-  waist.position.set(0, -0.05, 0);
-  waist.castShadow = true;
-  pelvis.add(waist);
+  const eyePinMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xb91c1c,
+    })
+  );
 
-  const tatteredHem: THREE.Mesh[] = [];
-  const stripGeo = trackGeo(new THREE.BoxGeometry(0.1, 0.48, 0.022));
-  for (let i = 0; i < 7; i++) {
-    const angle = (i / 7) * Math.PI * 2;
-    const strip = new THREE.Mesh(stripGeo, scrubMat);
-    strip.position.set(Math.sin(angle) * 0.18, -0.35, Math.cos(angle) * 0.18);
-    strip.rotation.y = angle;
-    strip.rotation.x = 0.09;
-    pelvis.add(strip);
-    tatteredHem.push(strip);
-  }
+  // Shared geometries for the 16 articulated segments & 32 insect legs
+  const carapaceGeo = trackGeo(new THREE.SphereGeometry(0.14, 12, 9));
+  const sterniteGeo = trackGeo(new THREE.BoxGeometry(0.19, 0.065, 0.18));
+  const ridgeGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.032, 0.045));
+  const jointRingGeo = trackGeo(new THREE.CylinderGeometry(0.088, 0.088, 0.11, 8));
+  jointRingGeo.rotateX(Math.PI / 2);
 
-  // 2. Emaciated Spine & Blood-Stained Apron
-  const spine = new THREE.Group();
-  spine.position.set(0, 0.1, 0);
-  pelvis.add(spine);
+  const femurGeo = trackGeo(new THREE.CylinderGeometry(0.015, 0.011, 0.16, 6));
+  const tibiaGeo = trackGeo(new THREE.CylinderGeometry(0.011, 0.004, 0.19, 5));
+  const clawGeo = trackGeo(new THREE.ConeGeometry(0.007, 0.065, 4));
 
-  const torso = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.13, 0.68, 8)), scrubMat);
-  torso.position.set(0, 0.35, 0);
-  torso.castShadow = true;
-  spine.add(torso);
-
-  const shoulders = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.44, 0.16, 0.19)), scrubMat);
-  shoulders.position.set(0, 0.69, 0);
-  shoulders.rotation.z = -0.14;
-  shoulders.castShadow = true;
-  spine.add(shoulders);
-
-  // 3. Gauze-Wrapped Head, Crooked Cap, Single Wide Bloodshot Eye & Carved Grin
-  const neckPivot = new THREE.Group();
-  neckPivot.position.set(0, 0.81, 0.02);
-  spine.add(neckPivot);
-
-  const headGroup = new THREE.Group();
-  neckPivot.add(headGroup);
-
-  const neck = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.05, 0.068, 0.24, 7)), gauntFleshMat);
-  neck.position.set(0, 0.1, 0);
-  headGroup.add(neck);
-
-  const bandagedHead = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.155, 12, 10)), bandageMat);
-  bandagedHead.scale.set(0.86, 1.28, 0.94);
-  bandagedHead.position.set(0, 0.31, 0.02);
-  bandagedHead.castShadow = true;
-  headGroup.add(bandagedHead);
-
-  const nurseCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.11, 0.075)), bandageMat);
-  nurseCap.position.set(-0.04, 0.49, -0.01);
-  nurseCap.rotation.z = 0.28;
-  headGroup.add(nurseCap);
-
-  const exposedSocket = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.046, 10, 10)), eyeMaterial);
-  exposedSocket.position.set(0.055, 0.34, 0.138);
-  headGroup.add(exposedSocket);
-
-  const iris = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.018, 8, 8)), irisMat);
-  iris.position.set(0.055, 0.34, 0.178);
-  headGroup.add(iris);
-
-  const grinSlit = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 0.045, 0.06)), crimsonGrinMat);
-  grinSlit.position.set(0, 0.21, 0.128);
-  grinSlit.rotation.z = -0.06;
-  headGroup.add(grinSlit);
-
-  // 4. Backward-Bent Arms + Dragged Surgical Bone-Saw in Right Hand
-  const buildArm = (side: -1 | 1) => {
-    const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.24, 0.71, 0);
-    spine.add(shoulder);
-
-    const upper = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.04, 0.03, 0.54, 7)), gauntFleshMat);
-    upper.position.set(0, -0.27, 0);
-    upper.castShadow = true;
-    shoulder.add(upper);
-
-    const elbow = new THREE.Group();
-    elbow.position.set(0, -0.54, 0);
-    shoulder.add(elbow);
-
-    const lower = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.03, 0.022, 0.6, 7)), gauntFleshMat);
-    lower.position.set(0, -0.3, 0);
-    lower.castShadow = true;
-    elbow.add(lower);
-
-    const clawGeo = trackGeo(new THREE.ConeGeometry(0.01, 0.16, 5));
-    for (let c = -1; c <= 1; c++) {
-      const claw = new THREE.Mesh(clawGeo, gauntFleshMat);
-      claw.position.set(c * 0.02, -0.64, 0.02);
-      claw.rotation.x = Math.PI + 0.25;
-      elbow.add(claw);
-    }
-
-    return { shoulder, elbow };
-  };
-
-  const leftArm = buildArm(-1);
-  const rightArm = buildArm(1);
-
-  const sawGroup = new THREE.Group();
-  sawGroup.position.set(0, -0.62, 0.04);
-  sawGroup.rotation.x = 0.72;
-  rightArm.elbow.add(sawGroup);
-
-  const sawHandle = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.04, 0.16, 0.08)), rustSteelMat);
-  sawGroup.add(sawHandle);
-
-  const sawBlade = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.02, 0.96, 0.11)), rustSteelMat);
-  sawBlade.position.set(0, -0.52, 0.02);
-  sawBlade.castShadow = true;
-  sawGroup.add(sawBlade);
-
-  const sawTipMarker = new THREE.Object3D();
-  sawTipMarker.position.set(0, -1.0, 0.02);
-  sawGroup.add(sawTipMarker);
-
-  // 5. Reverse-Jointed Gaunt Legs
-  const buildLeg = (side: -1 | 1) => {
+  const buildLeg = (parent: THREE.Group, side: -1 | 1, index: number): CentipedeLeg => {
     const hip = new THREE.Group();
-    hip.position.set(side * 0.12, -0.04, 0);
-    pelvis.add(hip);
+    hip.position.set(side * 0.11, -0.015, 0);
+    parent.add(hip);
 
-    const thigh = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.048, 0.036, 0.54, 7)), scrubMat);
-    thigh.position.set(0, -0.27, 0);
-    thigh.castShadow = true;
-    hip.add(thigh);
+    const femur = new THREE.Mesh(femurGeo, legChitinMat);
+    femur.rotation.z = -side * 1.18;
+    femur.position.set(side * 0.075, 0.025, 0);
+    femur.castShadow = true;
+    hip.add(femur);
 
     const knee = new THREE.Group();
-    knee.position.set(0, -0.54, 0);
+    knee.position.set(side * 0.145, 0.052, 0);
     hip.add(knee);
 
-    const shin = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.024, 0.56, 7)), gauntFleshMat);
-    shin.position.set(0, -0.28, 0);
-    shin.castShadow = true;
-    knee.add(shin);
+    const tibia = new THREE.Mesh(tibiaGeo, legChitinMat);
+    tibia.rotation.z = side * 0.28;
+    tibia.position.set(side * 0.028, -0.09, 0);
+    tibia.castShadow = true;
+    knee.add(tibia);
 
-    const foot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.07, 0.05, 0.2)), gauntFleshMat);
-    foot.position.set(0, -0.54, 0.04);
-    knee.add(foot);
+    const claw = new THREE.Mesh(clawGeo, clawMat);
+    claw.rotation.z = Math.PI + side * 0.2;
+    claw.position.set(side * 0.055, -0.195, 0);
+    knee.add(claw);
 
-    return { hip, knee };
+    return { hip, knee, side, index };
   };
 
-  const leftLeg = buildLeg(-1);
-  const rightLeg = buildLeg(1);
+  const segments: CentipedeSegment[] = [];
 
-  // Grounded contact shadow disc beneath Nurse
-  const nurseShadowGeo = trackGeo(new THREE.PlaneGeometry(1.15, 1.15));
-  nurseShadowGeo.rotateX(-Math.PI / 2);
-  const nurseShadowMat = trackMat(
+  for (let i = 0; i < CENTIPEDE_SEGMENT_COUNT; i++) {
+    const segGroup = new THREE.Group();
+    root.add(segGroup);
+
+    // Taper smoothly at head & rear tail; widest through thorax/midbody
+    const t = i / (CENTIPEDE_SEGMENT_COUNT - 1);
+    const widthProfile =
+      i === 0
+        ? 1.05
+        : i === CENTIPEDE_SEGMENT_COUNT - 1
+          ? 0.56
+          : 0.92 + Math.sin(t * Math.PI) * 0.24;
+
+    const carapace = new THREE.Mesh(carapaceGeo, chitinMat);
+    carapace.scale.set(1.22 * widthProfile, 0.62 * widthProfile, 1.08);
+    carapace.position.set(0, 0.02, 0);
+    carapace.castShadow = true;
+    segGroup.add(carapace);
+
+    const sternite = new THREE.Mesh(sterniteGeo, bellyMat);
+    sternite.scale.set(widthProfile, 1, 1);
+    sternite.position.set(0, -0.025, 0);
+    segGroup.add(sternite);
+
+    const dorsalRidge = new THREE.Mesh(ridgeGeo, legChitinMat);
+    dorsalRidge.scale.set(widthProfile, 1, 1);
+    dorsalRidge.position.set(0, 0.072 * widthProfile, -0.045);
+    segGroup.add(dorsalRidge);
+
+    if (i > 0) {
+      const joint = new THREE.Mesh(jointRingGeo, bellyMat);
+      joint.scale.set(widthProfile * 0.85, widthProfile * 0.85, 1);
+      joint.position.set(0, 0, 0.075);
+      segGroup.add(joint);
+    }
+
+    const leftLeg = buildLeg(segGroup, -1, i);
+    const rightLeg = buildLeg(segGroup, 1, i);
+
+    segments.push({
+      group: segGroup,
+      carapace,
+      leftLeg,
+      rightLeg,
+    });
+  }
+
+  // Head Segment (Segment 0): Cracked Porcelain Human Face Mask, Hollow Black Eyes & Twitching Mandibles
+  const headPivot = new THREE.Group();
+  headPivot.position.set(0, 0.04, 0.08);
+  segments[0].group.add(headPivot);
+
+  const headCapsule = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.145, 12, 10)), chitinMat);
+  headCapsule.scale.set(1.06, 0.78, 1.12);
+  headCapsule.position.set(0, 0.02, -0.03);
+  headCapsule.castShadow = true;
+  headPivot.add(headCapsule);
+
+  // Pale Cracked Porcelain Human Face Mask mounted on front of Segment 0
+  const faceMask = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.142, 14, 12)), porcelainMat);
+  faceMask.scale.set(0.88, 1.18, 0.56);
+  faceMask.position.set(0, 0.035, 0.115);
+  faceMask.rotation.x = -0.18;
+  faceMask.castShadow = true;
+  headPivot.add(faceMask);
+
+  // Subtle nose bridge & sunken cheeks for uncanny human silhouette under flashlight
+  const noseBridge = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.026, 0.068, 0.036)), porcelainMat);
+  noseBridge.position.set(0, 0.032, 0.188);
+  noseBridge.rotation.x = -0.18;
+  headPivot.add(noseBridge);
+
+  // Deep hollow soot-black eyes + faint dark crimson pinprick glints inside sockets
+  const eyeSocketGeo = trackGeo(new THREE.SphereGeometry(0.028, 10, 8));
+  const pinGeo = trackGeo(new THREE.SphereGeometry(0.006, 6, 6));
+  [-1, 1].forEach((side) => {
+    const eyeVoid = new THREE.Mesh(eyeSocketGeo, hollowEyeMat);
+    eyeVoid.scale.set(0.95, 1.28, 0.45);
+    eyeVoid.position.set(side * 0.044, 0.072, 0.172);
+    eyeVoid.rotation.y = side * 0.18;
+    headPivot.add(eyeVoid);
+
+    const pin = new THREE.Mesh(pinGeo, eyePinMat);
+    pin.position.set(side * 0.044, 0.072, 0.184);
+    headPivot.add(pin);
+  });
+
+  // Parted dark mouth slit on the porcelain mask
+  const mouthVoid = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.062, 0.018, 0.03)), hollowEyeMat);
+  mouthVoid.position.set(0, -0.044, 0.174);
+  headPivot.add(mouthVoid);
+
+  // Twin Twitching Mandibles Beneath the Porcelain Chin
+  const mandibleUpperGeo = trackGeo(new THREE.BoxGeometry(0.028, 0.024, 0.11));
+  const mandibleFangGeo = trackGeo(new THREE.ConeGeometry(0.014, 0.095, 5));
+  const buildMandible = (side: -1 | 1): THREE.Group => {
+    const mPivot = new THREE.Group();
+    mPivot.position.set(side * 0.052, -0.075, 0.13);
+    headPivot.add(mPivot);
+
+    const base = new THREE.Mesh(mandibleUpperGeo, legChitinMat);
+    base.position.set(side * 0.012, -0.006, 0.045);
+    base.rotation.y = -side * 0.28;
+    mPivot.add(base);
+
+    const fang = new THREE.Mesh(mandibleFangGeo, clawMat);
+    fang.rotation.x = Math.PI * 0.48;
+    fang.rotation.z = side * 0.52;
+    fang.position.set(-side * 0.012, -0.018, 0.105);
+    mPivot.add(fang);
+
+    return mPivot;
+  };
+  const leftMandible = buildMandible(-1);
+  const rightMandible = buildMandible(1);
+
+  // Twin Segmented Sensory Antennae Sweeping Ahead of the Face Mask
+  const antProxGeo = trackGeo(new THREE.CylinderGeometry(0.009, 0.012, 0.24, 6));
+  const antDistGeo = trackGeo(new THREE.CylinderGeometry(0.003, 0.008, 0.24, 5));
+  const buildAntenna = (side: -1 | 1): THREE.Group => {
+    const aPivot = new THREE.Group();
+    aPivot.position.set(side * 0.075, 0.09, 0.07);
+    headPivot.add(aPivot);
+
+    const prox = new THREE.Mesh(antProxGeo, legChitinMat);
+    prox.rotation.x = Math.PI * 0.34;
+    prox.rotation.z = -side * 0.56;
+    prox.position.set(side * 0.06, 0.065, 0.095);
+    aPivot.add(prox);
+
+    const dist = new THREE.Mesh(antDistGeo, clawMat);
+    dist.rotation.x = Math.PI * 0.44;
+    dist.rotation.z = -side * 0.28;
+    dist.position.set(side * 0.135, 0.105, 0.22);
+    aPivot.add(dist);
+
+    return aPivot;
+  };
+  const leftAntenna = buildAntenna(-1);
+  const rightAntenna = buildAntenna(1);
+
+  // Rear Venomous Cerci (Tail Pincers on Segment 15)
+  const cercusGeo = trackGeo(new THREE.ConeGeometry(0.016, 0.26, 6));
+  const leftCercus = new THREE.Mesh(cercusGeo, clawMat);
+  leftCercus.rotation.x = -Math.PI * 0.52;
+  leftCercus.rotation.z = -0.35;
+  leftCercus.position.set(-0.048, 0.01, -0.18);
+  segments[CENTIPEDE_SEGMENT_COUNT - 1].group.add(leftCercus);
+
+  const rightCercus = new THREE.Mesh(cercusGeo, clawMat);
+  rightCercus.rotation.x = -Math.PI * 0.52;
+  rightCercus.rotation.z = 0.35;
+  rightCercus.position.set(0.048, 0.01, -0.18);
+  segments[CENTIPEDE_SEGMENT_COUNT - 1].group.add(rightCercus);
+
+  // Grounded contact shadow disc beneath anterior segments when on floor
+  const shadowGeo = trackGeo(new THREE.PlaneGeometry(1.15, 2.5));
+  shadowGeo.rotateX(-Math.PI / 2);
+  const contactShadowMat = trackMat(
     new THREE.MeshBasicMaterial({
       map: textures.contactShadowMap,
       transparent: true,
-      opacity: 0.74,
+      opacity: 0.66,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     })
-  );
-  const nurseShadow = new THREE.Mesh(nurseShadowGeo, nurseShadowMat);
-  nurseShadow.position.set(0, 0.016, 0);
-  root.add(nurseShadow);
+  ) as THREE.MeshBasicMaterial;
+  const contactShadow = new THREE.Mesh(shadowGeo, contactShadowMat);
+  contactShadow.position.set(0, 0.016, 0);
+  root.add(contactShadow);
 
-  const rig: TwistedNurseRig = {
+  const trail: CentipedeTrailPoint[] = [];
+  for (let i = 0; i < CENTIPEDE_TRAIL_CAPACITY; i++) {
+    trail.push({ x: 0, y: 0.12, z: -i * CENTIPEDE_TRAIL_STEP, nx: 0, ny: 1, nz: 0 });
+  }
+
+  const rig: HospitalCentipedeRig = {
     root,
-    proceduralGroup,
-    customGroup,
-    customModel: null,
-    customSwayPivot,
-    customHat: null,
-    mixer: null,
-    isCustomLoaded: false,
-    pelvis,
-    spine,
-    neckPivot,
-    headGroup,
-    leftShoulder: leftArm.shoulder,
-    leftElbow: leftArm.elbow,
-    rightShoulder: rightArm.shoulder,
-    rightElbow: rightArm.elbow,
-    leftHip: leftLeg.hip,
-    leftKnee: leftLeg.knee,
-    rightHip: rightLeg.hip,
-    rightKnee: rightLeg.knee,
-    sawTipMarker,
-    tatteredHem,
-    eyeMaterial,
+    segments,
+    headPivot,
+    leftMandible,
+    rightMandible,
+    leftAntenna,
+    rightAntenna,
+    leftCercus,
+    rightCercus,
+    contactShadow,
+    contactShadowMat,
+    trail,
+    trailActiveCount: CENTIPEDE_TRAIL_CAPACITY,
     dispose: () => {
-      rigDisposed = true;
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
-      if (rig.mixer) {
-        rig.mixer.stopAllAction();
-        rig.mixer = null;
-      }
-      if (rig.customModel && rig.customModel.parent) {
-        rig.customModel.parent.remove(rig.customModel);
-        rig.customModel = null;
-      }
-      rig.isCustomLoaded = false;
     },
   };
 
-  // Asynchronously load and configure custom 3D model with clean fallback
-  loadCustomNurseModel().then((data) => {
-    if (!data || rigDisposed) return;
-    try {
-      const clonedScene = data.scene.clone(true);
-
-      // Compute bounding box and auto-scale to terrifying 1.92m height
-      const box = new THREE.Box3().setFromObject(clonedScene);
-      const size = new THREE.Vector3();
-      box.getSize(size);
-      const rawHeight = size.y || 1.75;
-      const targetHeight = 1.92;
-      const scale = targetHeight / rawHeight;
-      clonedScene.scale.setScalar(scale);
-
-      // Position so feet rest cleanly at y = 0 and centered on local origin
-      const scaledBox = new THREE.Box3().setFromObject(clonedScene);
-      clonedScene.position.y = -scaledBox.min.y;
-      clonedScene.position.x = -((scaledBox.min.x + scaledBox.max.x) / 2);
-      clonedScene.position.z = -((scaledBox.min.z + scaledBox.max.z) / 2);
-
-      // Enable shadows and enhance PBR lighting reaction to flashlight
-      clonedScene.traverse((child) => {
-        if ((child as THREE.Mesh).isMesh) {
-          const mesh = child as THREE.Mesh;
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
-          if (mesh.material) {
-            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-            mats.forEach((mat) => {
-              if ('envMapIntensity' in mat) {
-                mat.envMapIntensity = 0.75;
-              }
-              if ('roughness' in mat && typeof mat.roughness === 'number') {
-                mat.roughness = Math.min(0.92, Math.max(0.35, mat.roughness));
-              }
-              mat.needsUpdate = true;
-            });
-          }
-        }
-      });
-
-      customSwayPivot.add(clonedScene);
-
-      // If GLB contains embedded animation clips, set up AnimationMixer
-      if (data.animations && data.animations.length > 0) {
-        const mixer = new THREE.AnimationMixer(clonedScene);
-        data.animations.forEach((clip) => {
-          mixer.clipAction(clip).play();
-        });
-        rig.mixer = mixer;
-      }
-
-      // Re-anchor sawTipMarker to right side of custom nurse at floor level
-      // so scraping sounds and sparks emit reliably
-      customSwayPivot.add(sawTipMarker);
-      sawTipMarker.position.set(0.32, 0.05, -0.05);
-
-      rig.customModel = clonedScene;
-      rig.customHat = clonedScene.getObjectByName('hat_lp') || null;
-      rig.isCustomLoaded = true;
-
-      // Smoothly activate custom model and hide procedural fallback
-      customGroup.visible = true;
-      proceduralGroup.visible = false;
-    } catch (e) {
-      console.warn('Error configuring custom nurse model:', e);
-    }
-  });
-
+  resetCentipedeTrail(rig, 0, 0.12, 0, 0, 1, 0, 0, 0, 1);
   return rig;
 }
 
 /**
- * Animates The Twisted Nurse with procedural horror limp, forward sprint hunch,
- * sound-snap head turns, spastic micro-twitches, and procedural limb fallback.
+ * Resets all 16 centipede trail points cleanly behind a surface position + forward tangent
+ * so spawning or level restarts never stretch segments across the map.
  */
-export function animateTwistedNurse(
-  rig: TwistedNurseRig,
-  elapsed: number,
+export function resetCentipedeTrail(
+  rig: HospitalCentipedeRig,
+  headX: number,
+  headY: number,
+  headZ: number,
+  nx: number,
+  ny: number,
+  nz: number,
+  dirX: number,
+  dirY: number,
+  dirZ: number
+): void {
+  const dLen = Math.hypot(dirX, dirY, dirZ) || 1;
+  const fx = dirX / dLen;
+  const fy = dirY / dLen;
+  const fz = dirZ / dLen;
+
+  for (let i = 0; i < CENTIPEDE_TRAIL_CAPACITY; i++) {
+    const dist = i * CENTIPEDE_TRAIL_STEP;
+    const tp = rig.trail[i];
+    tp.x = headX - fx * dist;
+    tp.y = Math.max(0.08, headY - fy * dist);
+    tp.z = headZ - fz * dist;
+    tp.nx = nx;
+    tp.ny = ny;
+    tp.nz = nz;
+  }
+  rig.trailActiveCount = CENTIPEDE_TRAIL_CAPACITY;
+}
+
+/**
+ * Poses the centipede along a vertical wall / ceiling corner (used in Menu Diorama).
+ */
+export function poseCentipedeWallDraped(
+  rig: HospitalCentipedeRig,
+  headX: number,
+  headY: number,
+  headZ: number,
+  wallNX: number,
+  wallNZ: number
+): void {
+  // Head sits high on wall looking down, body drapes up onto wall & ceiling behind it
+  for (let i = 0; i < CENTIPEDE_TRAIL_CAPACITY; i++) {
+    const dist = i * CENTIPEDE_TRAIL_STEP;
+    const tp = rig.trail[i];
+    if (dist < 1.1) {
+      // Lower portion clinging on vertical wall facing downward toward corridor
+      tp.x = headX + Math.sin(dist * 2.1) * 0.12;
+      tp.y = headY + dist;
+      tp.z = headZ;
+      tp.nx = wallNX;
+      tp.ny = 0.08;
+      tp.nz = wallNZ;
+    } else {
+      // Upper tail portion curving smoothly onto ceiling corner
+      const ceilDist = dist - 1.1;
+      tp.x = headX + wallNX * ceilDist * 0.92;
+      tp.y = headY + 1.1 + Math.min(0.22, ceilDist * 0.2);
+      tp.z = headZ - ceilDist * 0.35;
+      tp.nx = wallNX * 0.25;
+      tp.ny = -0.96;
+      tp.nz = wallNZ * 0.1;
+    }
+  }
+  rig.trailActiveCount = CENTIPEDE_TRAIL_CAPACITY;
+}
+
+/**
+ * Animates The Hospital Centipede across floors, walls, and ceilings:
+ * - Updates arc-length trail when head advances
+ * - Applies fast sinusoidal lateral wave (Math.sin) across all 16 segments
+ * - Moves 32 legs (16 pairs) in alternating metachronal waves
+ * - Twists the porcelain human face mask to lookAt the player & chatters mandibles
+ */
+export function animateHospitalCentipede(
+  rig: HospitalCentipedeRig,
+  headX: number,
+  headY: number,
+  headZ: number,
+  nx: number,
+  ny: number,
+  nz: number,
   moveSpeed: number,
+  elapsed: number,
+  crawlPhase: number,
   state: EntityAlertState,
-  headSnapYawOffset: number,
-  delta = 0.016,
-  isBursting = false,
-  isAggroFreezing = false
-): number {
+  playerWorldX: number,
+  playerWorldY: number,
+  playerWorldZ: number,
+  crouchedUnderBed = false,
+  isFrozen = false
+): void {
+  rig.root.position.set(0, 0, 0);
+  rig.root.rotation.set(0, 0, 0);
+  rig.contactShadow.visible = true;
+
+  // 1. Update trail buffer only when head advances enough (prevents body collapse when stationary)
+  const t0 = rig.trail[0];
+  t0.x = headX;
+  t0.y = headY;
+  t0.z = headZ;
+  t0.nx = nx;
+  t0.ny = ny;
+  t0.nz = nz;
+
+  const t1 = rig.trail[1];
+  const stepDist = Math.hypot(headX - t1.x, headY - t1.y, headZ - t1.z);
+  if (stepDist >= CENTIPEDE_TRAIL_STEP) {
+    // Shift trailing samples backward cleanly with zero allocations
+    for (let k = CENTIPEDE_TRAIL_CAPACITY - 1; k >= 1; k--) {
+      const dst = rig.trail[k];
+      const src = rig.trail[k - 1];
+      dst.x = src.x;
+      dst.y = src.y;
+      dst.z = src.z;
+      dst.nx = src.nx;
+      dst.ny = src.ny;
+      dst.nz = src.nz;
+    }
+  }
+
   const isChasing = state === 'chase';
-
-  // Quantized stop-motion step time when rushing for uncanny frame-skipping horror
-  const effectiveTime = isChasing ? Math.floor(elapsed * 16) / 16 : elapsed;
-  const strideFreq = isBursting ? 15.5 : isChasing ? 12.0 : 4.4;
-  const strideAmp = isAggroFreezing
-    ? 0.06
-    : Math.min(1, moveSpeed / 3.0) * (isBursting ? 0.95 : isChasing ? 0.7 : 0.38);
-  const phase = effectiveTime * strideFreq;
-  const stepSin = Math.sin(phase);
-
-  // 1. Custom 3D Model Procedural Horror Animation
-  if (rig.isCustomLoaded && rig.customSwayPivot) {
-    if (rig.mixer) {
-      rig.mixer.update(delta * (isBursting ? 1.45 : 1.0));
-    }
-
-    // Violent random micro-jitter for Silent Hill / Outlast horror twitch
-    const jitterZ = (Math.random() - 0.5) * (isAggroFreezing ? 0.35 : isBursting ? 0.24 : isChasing ? 0.16 : 0.045);
-    const jitterX = (Math.random() - 0.5) * (isAggroFreezing ? 0.32 : isBursting ? 0.2 : isChasing ? 0.14 : 0.04);
-    const jitterY = (Math.random() - 0.5) * (isAggroFreezing ? 0.28 : isBursting ? 0.18 : isChasing ? 0.12 : 0.03);
-
-    // Sudden spastic head/torso twitch
-    const spasticTwitch =
-      isAggroFreezing
-        ? (Math.random() > 0.5 ? 1 : -1) * 0.44
-        : Math.sin(elapsed * 27.3) * Math.cos(elapsed * 19.1) > 0.72
-          ? (Math.random() > 0.5 ? 1 : -1) * (isBursting ? 0.42 : isChasing ? 0.32 : 0.18)
-          : 0;
-
-    // Fast head tremor when sprinting/chasing
-    const rapidHeadTremor = isBursting
-      ? Math.sin(elapsed * 84) * 0.14
+  const undulateAmp = isFrozen
+    ? 0.025
+    : crouchedUnderBed
+      ? 0.045
       : isChasing
-        ? Math.sin(elapsed * 52) * 0.08
-        : 0;
+        ? 0.145
+        : moveSpeed > 0.2
+          ? 0.095
+          : 0.035;
 
-    // Asymmetrical broken limp (tilts more heavily to one side as she steps)
-    const limpTilt = Math.sin(phase) * 0.075 * strideAmp - 0.035 * strideAmp;
-    rig.customSwayPivot.rotation.z = limpTilt + jitterZ + spasticTwitch;
+  const legLiftAmp = isFrozen
+    ? 0.15
+    : crouchedUnderBed
+      ? 0.28
+      : isChasing
+        ? 0.68
+        : moveSpeed > 0.2
+          ? 0.52
+          : 0.16;
 
-    // Aggressive forward hunch when chasing / bursting sprint
-    const forwardHunch =
-      (isBursting ? 0.52 : isChasing ? 0.36 : 0.11) * Math.max(0.35, strideAmp) +
-      Math.cos(phase) * 0.035 * strideAmp;
-    rig.customSwayPivot.rotation.x = forwardHunch + jitterX;
+  // 2. Sample trail by arc-length for each of the 16 articulated segments
+  let trailIdx = 0;
+  let accumDist = 0;
 
-    // Head/torso sound-snap: instantly turns toward sound sources + tremor
-    rig.customSwayPivot.rotation.y = headSnapYawOffset + rapidHeadTremor + jitterY;
+  for (let i = 0; i < CENTIPEDE_SEGMENT_COUNT; i++) {
+    const targetArc = i * CENTIPEDE_SEGMENT_SPACING;
 
-    // Vertical footstep bobbing: body drops and recoils on each limping step
-    const verticalBob =
-      Math.abs(Math.sin(phase)) * (isBursting ? 0.11 : isChasing ? 0.075 : 0.038) * strideAmp;
-    rig.customSwayPivot.position.y = verticalBob;
-
-    // Lateral hip shift
-    rig.customSwayPivot.position.x = Math.sin(phase) * (isChasing ? 0.05 : 0.022) * strideAmp;
-
-    // Crooked nurse hat twitch
-    if (rig.customHat) {
-      rig.customHat.rotation.z = 0.28 + Math.sin(elapsed * 6.2) * 0.05 + jitterZ * 0.3;
+    while (trailIdx < CENTIPEDE_TRAIL_CAPACITY - 2) {
+      const a = rig.trail[trailIdx];
+      const b = rig.trail[trailIdx + 1];
+      const segLen = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+      if (accumDist + segLen >= targetArc || segLen < 1e-5) {
+        const frac = segLen > 1e-5 ? Math.max(0, Math.min(1, (targetArc - accumDist) / segLen)) : 0;
+        _cpPos.set(
+          a.x + (b.x - a.x) * frac,
+          a.y + (b.y - a.y) * frac,
+          a.z + (b.z - a.z) * frac
+        );
+        _cpUp
+          .set(
+            a.nx + (b.nx - a.nx) * frac,
+            a.ny + (b.ny - a.ny) * frac,
+            a.nz + (b.nz - a.nz) * frac
+          )
+          .normalize();
+        break;
+      }
+      accumDist += segLen;
+      trailIdx++;
     }
 
-    return stepSin;
+    if (trailIdx >= CENTIPEDE_TRAIL_CAPACITY - 2) {
+      const last = rig.trail[CENTIPEDE_TRAIL_CAPACITY - 1];
+      _cpPos.set(last.x, last.y, last.z);
+      _cpUp.set(last.nx, last.ny, last.nz).normalize();
+    }
+
+    // Compute local tangent vector along the spine (from trailing toward leading point)
+    if (i === 0) {
+      const nextPt = rig.trail[1];
+      _cpFwd.set(headX - nextPt.x, headY - nextPt.y, headZ - nextPt.z);
+    } else {
+      const segPrev = rig.segments[i - 1].group.position;
+      _cpFwd.set(segPrev.x - _cpPos.x, segPrev.y - _cpPos.y, segPrev.z - _cpPos.z);
+    }
+
+    // Orthonormalize forward against surface normal up
+    const dotUp = _cpFwd.dot(_cpUp);
+    _cpFwd.addScaledVector(_cpUp, -dotUp);
+    if (_cpFwd.lengthSq() < 1e-5) {
+      _cpFwd.set(0, 0, 1);
+      _cpFwd.addScaledVector(_cpUp, -_cpFwd.dot(_cpUp));
+      if (_cpFwd.lengthSq() < 1e-5) _cpFwd.set(1, 0, 0);
+    }
+    _cpFwd.normalize();
+
+    _cpRight.crossVectors(_cpUp, _cpFwd).normalize();
+
+    // Fast lateral sinusoidal undulation (Math.sin) increasing smoothly from head to tail
+    const wave =
+      Math.sin(crawlPhase * 0.92 - i * 0.62) *
+      undulateAmp *
+      (i === 0 ? 0.14 : 0.25 + (i / (CENTIPEDE_SEGMENT_COUNT - 1)) * 0.75);
+    const bodyYawRipple =
+      Math.cos(crawlPhase * 0.92 - i * 0.62) * (isChasing ? 0.24 : 0.15) * (i > 0 ? 1 : 0.25);
+
+    _cpPos.addScaledVector(_cpRight, wave);
+
+    const seg = rig.segments[i];
+    seg.group.position.copy(_cpPos);
+
+    // Flatten slightly when ambushing beneath hospital beds
+    const squashY = crouchedUnderBed ? 0.76 : 1.0;
+    seg.carapace.scale.y =
+      (i === 0 ? 0.62 * 1.05 : i === CENTIPEDE_SEGMENT_COUNT - 1 ? 0.62 * 0.56 : 0.62 * (0.92 + Math.sin((i / 15) * Math.PI) * 0.24)) *
+      squashY;
+
+    // Construct basis with +Z forward, +Y surface normal up, +X right
+    _cpBasis.makeBasis(_cpRight, _cpUp, _cpFwd);
+    seg.group.quaternion.setFromRotationMatrix(_cpBasis);
+    seg.group.rotateY(bodyYawRipple);
+
+    // Alternating metachronal wave across all 32 legs (16 left + 16 right)
+    const legFreqPhase = crawlPhase * 1.35 - i * 0.72;
+    const leftSwing = Math.sin(legFreqPhase);
+    const leftLift = Math.max(0, Math.cos(legFreqPhase));
+    const rightSwing = Math.sin(legFreqPhase + Math.PI);
+    const rightLift = Math.max(0, Math.cos(legFreqPhase + Math.PI));
+
+    seg.leftLeg.hip.rotation.y = leftSwing * (isChasing ? 0.56 : 0.42);
+    seg.leftLeg.hip.rotation.z = -leftLift * legLiftAmp;
+    seg.leftLeg.knee.rotation.z = leftLift * legLiftAmp * 0.75;
+
+    seg.rightLeg.hip.rotation.y = -rightSwing * (isChasing ? 0.56 : 0.42);
+    seg.rightLeg.hip.rotation.z = rightLift * legLiftAmp;
+    seg.rightLeg.knee.rotation.z = -rightLift * legLiftAmp * 0.75;
   }
 
-  // 2. Procedural Fallback Animation
-  const jitterA = (Math.random() - 0.5) * (isChasing ? 0.28 : 0.09);
-  const jitterB = (Math.random() - 0.5) * (isChasing ? 0.24 : 0.08);
+  // 3. Orient Porcelain Human Face Mask to lookAt the player (especially terrifying from walls/ceiling)
+  const headSeg = rig.segments[0].group;
+  const distToPlayer = Math.hypot(
+    playerWorldX - headX,
+    playerWorldY - headY,
+    playerWorldZ - headZ
+  );
 
-  rig.rightHip.rotation.x = Math.sin(phase) * strideAmp;
-  rig.leftHip.rotation.x = -Math.sin(phase) * strideAmp * 0.65 - 0.1;
+  if (distToPlayer < 26) {
+    _cpLook.set(playerWorldX - headX, playerWorldY - headY, playerWorldZ - headZ).normalize();
+    _cpInvParentQuat.copy(headSeg.quaternion).invert();
+    _cpLook.applyQuaternion(_cpInvParentQuat);
 
-  rig.rightKnee.rotation.x = -0.18 + Math.max(0, Math.cos(phase) * strideAmp * 0.85);
-  rig.leftKnee.rotation.x = 0.25 + jitterA * 0.4;
+    // Clamp pitch/yaw so neck twists organically up to ~68 degrees toward player
+    const localYaw = Math.max(-1.15, Math.min(1.15, Math.atan2(_cpLook.x, _cpLook.z)));
+    const localPitch = Math.max(-0.95, Math.min(0.95, -Math.asin(Math.max(-0.95, Math.min(0.95, _cpLook.y)))));
+    const uncannyTilt = Math.sin(elapsed * 2.4) * 0.16 + (isChasing ? Math.sin(elapsed * 26) * 0.08 : 0);
 
-  rig.pelvis.position.y = 1.12 + Math.abs(Math.sin(phase)) * 0.06;
-  rig.pelvis.rotation.z = -0.08 + Math.sin(phase) * 0.07;
-
-  rig.spine.rotation.x = (isChasing ? 0.4 : 0.24) + jitterB * 0.35;
-  rig.spine.rotation.z = 0.1 + Math.sin(effectiveTime * 3.2) * 0.08 + jitterA * 0.45;
-
-  rig.neckPivot.rotation.y = headSnapYawOffset + jitterA * 0.55;
-  rig.headGroup.rotation.z = -0.34 + Math.sin(effectiveTime * 4.5) * 0.16 + jitterB * 1.4;
-  rig.headGroup.rotation.x = isChasing ? -0.28 : 0.12;
-
-  if (isChasing) {
-    rig.leftShoulder.rotation.x = -1.35 + Math.sin(phase * 1.3) * 0.38;
-    rig.leftShoulder.rotation.z = 0.35 + jitterA;
-    rig.leftElbow.rotation.x = 0.52 + jitterB;
-
-    rig.rightShoulder.rotation.x = -0.42 + Math.cos(phase) * 0.28;
-    rig.rightShoulder.rotation.z = -0.28 + jitterB;
-    rig.rightElbow.rotation.x = 0.36;
+    rig.headPivot.rotation.set(localPitch, localYaw, uncannyTilt);
   } else {
-    rig.leftShoulder.rotation.x = -0.18 - Math.sin(phase) * 0.18;
-    rig.leftShoulder.rotation.z = 0.15 + jitterA * 0.5;
-    rig.leftElbow.rotation.x = 0.42;
-
-    rig.rightShoulder.rotation.x = 0.14;
-    rig.rightShoulder.rotation.z = -0.18;
-    rig.rightElbow.rotation.x = 0.18;
+    rig.headPivot.rotation.set(-0.1, Math.sin(elapsed * 1.8) * 0.25, Math.sin(elapsed * 2.2) * 0.12);
   }
 
-  for (let i = 0; i < rig.tatteredHem.length; i++) {
-    rig.tatteredHem[i].rotation.x = 0.09 + Math.sin(phase + i) * 0.08;
+  // 4. Twitching mandibles beneath chin & sweeping antennae + rear cerci
+  const chitterSpeed = isChasing ? 32 : crouchedUnderBed ? 18 : 11;
+  const mandTwitch = Math.abs(Math.sin(elapsed * chitterSpeed)) * (isChasing ? 0.48 : 0.28);
+  const mandSnapJitter = Math.sin(elapsed * 47) > 0.78 ? 0.22 : 0;
+  rig.leftMandible.rotation.y = -(0.12 + mandTwitch + mandSnapJitter);
+  rig.rightMandible.rotation.y = 0.12 + mandTwitch + mandSnapJitter;
+  rig.leftMandible.rotation.x = Math.sin(elapsed * chitterSpeed * 0.7) * 0.14;
+  rig.rightMandible.rotation.x = Math.cos(elapsed * chitterSpeed * 0.7) * 0.14;
+
+  rig.leftAntenna.rotation.x = Math.sin(elapsed * 7.2) * 0.24;
+  rig.leftAntenna.rotation.y = Math.cos(elapsed * 5.8) * 0.26;
+  rig.rightAntenna.rotation.x = Math.cos(elapsed * 7.6) * 0.24;
+  rig.rightAntenna.rotation.y = -Math.sin(elapsed * 6.1) * 0.26;
+
+  rig.leftCercus.rotation.z = -0.35 - Math.sin(crawlPhase * 0.9) * 0.22;
+  rig.rightCercus.rotation.z = 0.35 + Math.sin(crawlPhase * 0.9) * 0.22;
+
+  // 5. Update floor contact shadow beneath head/mid-body (dims when clinging high on walls/ceiling)
+  const bodyCenter = rig.segments[4].group.position;
+  const heightAboveFloor = Math.max(0, bodyCenter.y);
+  rig.contactShadow.position.set(bodyCenter.x, 0.015, bodyCenter.z);
+  rig.contactShadow.rotation.y = Math.atan2(
+    rig.segments[0].group.position.x - bodyCenter.x,
+    rig.segments[0].group.position.z - bodyCenter.z
+  );
+  rig.contactShadowMat.opacity =
+    ny > 0.6 && !crouchedUnderBed ? Math.max(0.15, 0.66 - heightAboveFloor * 0.22) : Math.max(0.08, 0.35 - heightAboveFloor * 0.08);
+}
+
+/**
+ * Animates The Hospital Centipede swarming directly over the camera lens on jumpscare contact:
+ * - Stage 2+ (after 0.4s silence): porcelain face snaps into center lens while mandibles bite,
+ *   and all 16 segments + 32 twitching legs coil across the edges of the frustum.
+ */
+export function animateCentipedeJumpscareSwarm(
+  rig: HospitalCentipedeRig,
+  camera: THREE.PerspectiveCamera,
+  elapsed: number,
+  progress: number
+): void {
+  rig.root.position.set(0, 0, 0);
+  rig.root.rotation.set(0, 0, 0);
+  rig.contactShadow.visible = false;
+
+  _cpCamFwd.set(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
+  _cpCamUp.set(0, 1, 0).applyQuaternion(camera.quaternion).normalize();
+  _cpCamRight.set(1, 0, 0).applyQuaternion(camera.quaternion).normalize();
+
+  // Lunges violently right up against lens
+  const swarmZoom = THREE.MathUtils.lerp(0.56, 0.27, Math.min(1, progress * 1.45));
+
+  for (let i = 0; i < CENTIPEDE_SEGMENT_COUNT; i++) {
+    const seg = rig.segments[i];
+    if (i === 0) {
+      // Cracked porcelain face slammed directly over camera lens with frantic jitter
+      const jx = Math.sin(elapsed * 62) * 0.022;
+      const jy = Math.cos(elapsed * 54) * 0.02;
+      _cpPos
+        .copy(camera.position)
+        .addScaledVector(_cpCamFwd, swarmZoom)
+        .addScaledVector(_cpCamRight, jx)
+        .addScaledVector(_cpCamUp, jy - 0.03);
+      seg.group.position.copy(_cpPos);
+
+      // Face camera directly (+Z looks toward camera)
+      _cpRight.copy(_cpCamRight).negate();
+      _cpUp.copy(_cpCamUp);
+      _cpFwd.copy(_cpCamFwd).negate();
+      _cpBasis.makeBasis(_cpRight, _cpUp, _cpFwd);
+      seg.group.quaternion.setFromRotationMatrix(_cpBasis);
+      seg.carapace.scale.set(1.22 * 1.05, 0.62 * 1.05, 1.08);
+    } else {
+      // Coil segments around the lens border so chitin & twitching legs swarm over every edge
+      const angle = i * 0.62 + elapsed * 3.8;
+      const ringRadius = 0.24 + (i / CENTIPEDE_SEGMENT_COUNT) * 0.22;
+      const depthOffset = swarmZoom + 0.06 + (i % 4) * 0.05;
+
+      _cpPos
+        .copy(camera.position)
+        .addScaledVector(_cpCamFwd, depthOffset)
+        .addScaledVector(_cpCamRight, Math.cos(angle) * ringRadius * 1.25)
+        .addScaledVector(_cpCamUp, Math.sin(angle) * ringRadius * 0.85);
+      seg.group.position.copy(_cpPos);
+
+      _cpQuat.setFromAxisAngle(_cpCamFwd, angle + Math.PI * 0.5);
+      seg.group.quaternion.copy(camera.quaternion).multiply(_cpQuat);
+      seg.group.rotateX(Math.PI * 0.35);
+    }
+
+    // Frenzied scuttling leg spasms across the lens
+    const frenzy = elapsed * 46 - i * 0.85;
+    seg.leftLeg.hip.rotation.y = Math.sin(frenzy) * 0.85;
+    seg.leftLeg.hip.rotation.z = -0.35 - Math.abs(Math.cos(frenzy)) * 0.72;
+    seg.leftLeg.knee.rotation.z = Math.abs(Math.sin(frenzy)) * 0.85;
+
+    seg.rightLeg.hip.rotation.y = -Math.sin(frenzy + Math.PI) * 0.85;
+    seg.rightLeg.hip.rotation.z = 0.35 + Math.abs(Math.cos(frenzy + Math.PI)) * 0.72;
+    seg.rightLeg.knee.rotation.z = -Math.abs(Math.sin(frenzy + Math.PI)) * 0.85;
   }
 
-  return stepSin;
+  rig.headPivot.rotation.set(
+    Math.sin(elapsed * 34) * 0.14,
+    Math.cos(elapsed * 29) * 0.16,
+    Math.sin(elapsed * 41) * 0.22
+  );
+  const bite = Math.abs(Math.sin(elapsed * 38)) * 0.68;
+  rig.leftMandible.rotation.y = -bite;
+  rig.rightMandible.rotation.y = bite;
+  rig.leftAntenna.rotation.x = Math.sin(elapsed * 28) * 0.45;
+  rig.rightAntenna.rotation.x = Math.cos(elapsed * 28) * 0.45;
 }
 
 /**
@@ -1587,6 +1791,643 @@ export function animateCrimsonShark(
   return Math.sin(phase);
 }
 
+const _swarmMat = new THREE.Matrix4();
+const _swarmPos = new THREE.Vector3();
+const _swarmQuat = new THREE.Quaternion();
+const _swarmEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+const _swarmScale = new THREE.Vector3();
+const _swarmHeadLocal = new THREE.Vector3();
+const _swarmHeadEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+const _swarmHeadQuat = new THREE.Quaternion();
+const _swarmRippleQuat = new THREE.Quaternion();
+
+function prepareMergedPart(
+  source: THREE.BufferGeometry,
+  r: number,
+  g: number,
+  b: number,
+  partKind?: number
+): THREE.BufferGeometry {
+  const geo = source.index ? source.toNonIndexed() : source.clone();
+  if (!geo.attributes.normal) {
+    geo.computeVertexNormals();
+  }
+  const count = geo.attributes.position.count;
+  if (!geo.attributes.uv) {
+    const uvs = new Float32Array(count * 2);
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  }
+  ensureAoUv1(geo);
+
+  // Keep only canonical attributes before merging so BufferGeometryUtils never mismatches
+  const keep = new Set(['position', 'normal', 'uv', 'uv1']);
+  for (const attrName of Object.keys(geo.attributes)) {
+    if (!keep.has(attrName)) {
+      geo.deleteAttribute(attrName);
+    }
+  }
+
+  const colors = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    colors[i * 3] = r;
+    colors[i * 3 + 1] = g;
+    colors[i * 3 + 2] = b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+  if (partKind !== undefined) {
+    const kinds = new Float32Array(count);
+    kinds.fill(partKind);
+    geo.setAttribute('aPartKind', new THREE.BufferAttribute(kinds, 1));
+  }
+  source.dispose();
+  return geo;
+}
+
+/**
+ * High-Performance 32-Shark Instanced Swarm ("Đàn 32 Con Cá Mập Đỏ"):
+ * Renders all 32 sleek blood-red Great White bodies (with tall jagged dorsal fins &
+ * GPU sinusoidal tail-swish) + 32 synced pale-red staring human heads + 32 water ripples
+ * in just 3 draw calls total for locked 60 FPS on mobile and Vercel.
+ */
+export function createCrimsonSharkSwarm(textures: ProceduralTextureSet): CrimsonSharkSwarmRig {
+  const root = new THREE.Group();
+  const bodyParts: THREE.BufferGeometry[] = [];
+  const headParts: THREE.BufferGeometry[] = [];
+
+  // --- 1. Merged Shark Body Geometry (origin at bottom/waterline center; neck at (0, 0.64, 1.24)) ---
+  const torso = new THREE.SphereGeometry(0.52, 12, 9);
+  torso.scale(0.95, 1.04, 2.35);
+  torso.translate(0, 0.48, 0.08);
+  bodyParts.push(prepareMergedPart(torso, 1.0, 1.0, 1.0));
+
+  const collar = new THREE.CylinderGeometry(0.32, 0.46, 0.62, 10);
+  collar.rotateX(Math.PI / 2 - 0.14);
+  collar.translate(0, 0.56, 1.02);
+  bodyParts.push(prepareMergedPart(collar, 0.96, 0.92, 0.92));
+
+  // Tall Jagged Dorsal Fin (slices clearly above water even when submerged)
+  const dorsalShape = new THREE.Shape();
+  dorsalShape.moveTo(0, 0);
+  dorsalShape.lineTo(0.28, 0.72);
+  dorsalShape.lineTo(0.42, 0.55);
+  dorsalShape.lineTo(0.34, 0.38);
+  dorsalShape.lineTo(0.46, 0.25);
+  dorsalShape.lineTo(0.48, 0);
+  dorsalShape.closePath();
+  const dorsal = new THREE.ExtrudeGeometry(dorsalShape, {
+    depth: 0.055,
+    bevelEnabled: false,
+    steps: 1,
+  });
+  dorsal.rotateY(Math.PI / 2);
+  dorsal.translate(-0.028, 0.88, -0.19);
+  bodyParts.push(prepareMergedPart(dorsal, 0.92, 0.86, 0.86));
+
+  // Swept Pectoral Fins
+  const pecShape = new THREE.Shape();
+  pecShape.moveTo(0, 0);
+  pecShape.lineTo(0.74, -0.18);
+  pecShape.lineTo(0.42, -0.34);
+  pecShape.lineTo(0, -0.14);
+  pecShape.closePath();
+  [-1, 1].forEach((side) => {
+    const pec = new THREE.ExtrudeGeometry(pecShape, {
+      depth: 0.04,
+      bevelEnabled: false,
+      steps: 1,
+    });
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(
+        Math.PI / 2 - 0.25,
+        side === 1 ? -0.45 : Math.PI + 0.45,
+        side * -0.22,
+        'YXZ'
+      )
+    );
+    m.compose(new THREE.Vector3(side * 0.42, 0.32, 0.44), q, new THREE.Vector3(1, 1, 1));
+    pec.applyMatrix4(m);
+    bodyParts.push(prepareMergedPart(pec, 0.88, 0.82, 0.82));
+  });
+
+  // Gill Slits along neck
+  [-1, 1].forEach((side) => {
+    for (let g = 0; g < 4; g++) {
+      const gill = new THREE.BoxGeometry(0.03, 0.32, 0.042);
+      gill.rotateY(side * 0.18);
+      gill.rotateX(0.12);
+      gill.translate(side * 0.44, 0.48, 0.72 - g * 0.11);
+      bodyParts.push(prepareMergedPart(gill, 0.18, 0.04, 0.05));
+    }
+  });
+
+  // Muscular Tail Stalk + Crescent Caudal Fin
+  const tailCone = new THREE.ConeGeometry(0.36, 1.05, 10);
+  tailCone.rotateX(-Math.PI / 2);
+  tailCone.scale(0.82, 1.0, 1.08);
+  tailCone.translate(0, 0.48, -1.36);
+  bodyParts.push(prepareMergedPart(tailCone, 0.95, 0.92, 0.92));
+
+  const caudalShape = new THREE.Shape();
+  caudalShape.moveTo(0, 0);
+  caudalShape.lineTo(0.38, 0.66);
+  caudalShape.lineTo(0.2, 0.06);
+  caudalShape.lineTo(0.32, -0.48);
+  caudalShape.lineTo(0, -0.05);
+  caudalShape.closePath();
+  const caudal = new THREE.ExtrudeGeometry(caudalShape, {
+    depth: 0.045,
+    bevelEnabled: false,
+    steps: 1,
+  });
+  caudal.rotateY(Math.PI / 2);
+  caudal.translate(-0.022, 0.48, -1.84);
+  bodyParts.push(prepareMergedPart(caudal, 0.9, 0.84, 0.84));
+
+  const mergedBodyGeo = BufferGeometryUtils.mergeGeometries(bodyParts, false);
+  bodyParts.forEach((g) => g.dispose());
+  if (!mergedBodyGeo) {
+    throw new Error('Failed to merge Crimson Shark body geometries');
+  }
+
+  const swimStateArray = new Float32Array(SHARK_SWARM_COUNT * 2);
+  const swimStateAttr = new THREE.InstancedBufferAttribute(swimStateArray, 2);
+  swimStateAttr.setUsage(THREE.DynamicDrawUsage);
+  mergedBodyGeo.setAttribute('aSwimState', swimStateAttr);
+
+  const bodyMat = new THREE.MeshStandardMaterial({
+    map: textures.sharkSkinMap,
+    normalMap: textures.sharkSkinNormal,
+    normalScale: new THREE.Vector2(1.1, 1.1),
+    roughnessMap: textures.sharkSkinRoughness,
+    roughness: 0.34,
+    metalness: 0.08,
+    vertexColors: true,
+  });
+  bodyMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+attribute vec2 aSwimState;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+float tailFactor = clamp((0.35 - transformed.z) / 2.25, 0.0, 1.0);
+transformed.x += sin(aSwimState.x + max(0.0, 0.35 - transformed.z) * 1.95) * aSwimState.y * tailFactor * tailFactor;`
+      );
+  };
+  bodyMat.customProgramCacheKey = () => 'shark_swarm_body_v1';
+
+  const bodyMesh = new THREE.InstancedMesh(mergedBodyGeo, bodyMat, SHARK_SWARM_COUNT);
+  bodyMesh.frustumCulled = false;
+  bodyMesh.castShadow = false;
+  bodyMesh.receiveShadow = false;
+  root.add(bodyMesh);
+
+  // --- 2. Merged Distorted Pale-Red Human Head Geometry (neck pivot at origin) ---
+  // aPartKind: 0 = textured pale-red skin, 1 = staring white sclera, 2 = crimson pupil, 3 = teeth/sockets/maw
+  const skull = new THREE.SphereGeometry(0.34, 12, 9);
+  skull.scale(0.92, 1.18, 1.05);
+  skull.translate(0, 0.08, 0.06);
+  headParts.push(prepareMergedPart(skull, 1.0, 1.0, 1.0, 0.0));
+
+  const brow = new THREE.BoxGeometry(0.5, 0.1, 0.26);
+  brow.translate(0, 0.24, 0.26);
+  headParts.push(prepareMergedPart(brow, 0.94, 0.9, 0.9, 0.0));
+
+  [-1, 1].forEach((side) => {
+    const socket = new THREE.SphereGeometry(0.085, 8, 7);
+    socket.scale(1.08, 1.15, 0.55);
+    socket.translate(side * 0.145, 0.15, 0.34);
+    headParts.push(prepareMergedPart(socket, 0.06, 0.015, 0.02, 3.0));
+
+    const sclera = new THREE.SphereGeometry(0.068, 8, 7);
+    sclera.translate(side * 0.145, 0.15, 0.356);
+    headParts.push(prepareMergedPart(sclera, 0.98, 0.92, 0.92, 1.0));
+
+    const pupil = new THREE.SphereGeometry(0.019, 6, 6);
+    pupil.translate(side * 0.145, 0.15, 0.422);
+    headParts.push(prepareMergedPart(pupil, 1.0, 0.14, 0.14, 2.0));
+  });
+
+  const maw = new THREE.CylinderGeometry(0.21, 0.17, 0.34, 8);
+  maw.rotateX(Math.PI / 2);
+  maw.translate(0, -0.06, 0.24);
+  headParts.push(prepareMergedPart(maw, 0.11, 0.015, 0.025, 3.0));
+
+  const lowerJaw = new THREE.BoxGeometry(0.4, 0.13, 0.34);
+  lowerJaw.rotateX(0.32);
+  lowerJaw.translate(0, -0.18, 0.27);
+  headParts.push(prepareMergedPart(lowerJaw, 0.92, 0.88, 0.88, 0.0));
+
+  const chin = new THREE.SphereGeometry(0.16, 8, 7);
+  chin.scale(1.05, 0.85, 0.95);
+  chin.translate(0, -0.22, 0.36);
+  headParts.push(prepareMergedPart(chin, 0.92, 0.88, 0.88, 0.0));
+
+  // Double rows of razor-sharp shark teeth
+  for (let t = -4; t <= 4; t++) {
+    const upTooth = new THREE.ConeGeometry(0.024, 0.095, 4);
+    upTooth.rotateX(Math.PI);
+    upTooth.translate(t * 0.044, -0.005, 0.42 - Math.abs(t) * 0.018);
+    headParts.push(prepareMergedPart(upTooth, 0.93, 0.9, 0.82, 3.0));
+
+    const lowTooth = new THREE.ConeGeometry(0.022, 0.088, 4);
+    lowTooth.rotateX(0.28);
+    lowTooth.translate(t * 0.042, -0.12, 0.41 - Math.abs(t) * 0.016);
+    headParts.push(prepareMergedPart(lowTooth, 0.93, 0.9, 0.82, 3.0));
+  }
+
+  const mergedHeadGeo = BufferGeometryUtils.mergeGeometries(headParts, false);
+  headParts.forEach((g) => g.dispose());
+  if (!mergedHeadGeo) {
+    throw new Error('Failed to merge Crimson Shark head geometries');
+  }
+
+  const headMat = new THREE.MeshStandardMaterial({
+    map: textures.sharkFaceMap,
+    normalMap: textures.sharkFaceNormal,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughness: 0.36,
+    metalness: 0.04,
+    vertexColors: true,
+  });
+  headMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+attribute float aPartKind;
+varying float vPartKind;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+vPartKind = aPartKind;`
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying float vPartKind;`
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+if (vPartKind > 0.5) {
+  diffuseColor.rgb = vColor.rgb;
+}`
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+if (vPartKind > 0.75 && vPartKind < 2.5) {
+  totalEmissiveRadiance += vColor.rgb * (vPartKind > 1.5 ? 0.92 : 0.28);
+}`
+      );
+  };
+  headMat.customProgramCacheKey = () => 'shark_swarm_head_v1';
+
+  const headMesh = new THREE.InstancedMesh(mergedHeadGeo, headMat, SHARK_SWARM_COUNT);
+  headMesh.frustumCulled = false;
+  headMesh.castShadow = false;
+  headMesh.receiveShadow = false;
+  root.add(headMesh);
+
+  // --- 3. Floor-Water Crimson Ripple Ring InstancedMesh ---
+  const rippleGeo = new THREE.RingGeometry(0.62, 0.92, 16);
+  rippleGeo.rotateX(-Math.PI / 2);
+  const rippleMat = new THREE.MeshBasicMaterial({
+    color: 0x7f1d1d,
+    transparent: true,
+    opacity: 0.36,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const rippleMesh = new THREE.InstancedMesh(rippleGeo, rippleMat, SHARK_SWARM_COUNT);
+  rippleMesh.frustumCulled = false;
+  rippleMesh.castShadow = false;
+  rippleMesh.receiveShadow = false;
+  root.add(rippleMesh);
+
+  return {
+    root,
+    bodyMesh,
+    headMesh,
+    rippleMesh,
+    swimStateAttr,
+    dispose: () => {
+      mergedBodyGeo.dispose();
+      bodyMat.dispose();
+      mergedHeadGeo.dispose();
+      headMat.dispose();
+      rippleGeo.dispose();
+      rippleMat.dispose();
+    },
+  };
+}
+
+/**
+ * Updates one shark instance inside the 32-Shark InstancedMesh swarm with zero allocations.
+ */
+export function updateSharkSwarmInstance(
+  rig: CrimsonSharkSwarmRig,
+  index: number,
+  x: number,
+  z: number,
+  yaw: number,
+  pitch: number,
+  roll: number,
+  scale: number,
+  submergeAmount: number,
+  swimPhase: number,
+  tailAmp: number,
+  headYawDiff: number,
+  headPitch: number,
+  ripplePulse: number
+): void {
+  const clampedSub = submergeAmount < 0 ? 0 : submergeAmount > 1 ? 1 : submergeAmount;
+  const baseBodyY = THREE.MathUtils.lerp(0.62, -0.74, clampedSub);
+  const heave = Math.sin(swimPhase * 0.5) * (clampedSub < 0.4 ? 0.11 : 0.025);
+  const yawSwish = Math.sin(swimPhase) * (clampedSub < 0.4 ? 0.09 : 0.045);
+
+  _swarmPos.set(x, (baseBodyY + heave) * scale, z);
+  _swarmEuler.set(pitch, yaw + yawSwish, roll, 'YXZ');
+  _swarmQuat.setFromEuler(_swarmEuler);
+  _swarmScale.setScalar(scale);
+  _swarmMat.compose(_swarmPos, _swarmQuat, _swarmScale);
+  rig.bodyMesh.setMatrixAt(index, _swarmMat);
+
+  // GPU tail-swish attribute
+  rig.swimStateAttr.setXY(index, swimPhase, tailAmp);
+
+  // Synced Staring Pale-Red Human Head at neck pivot (0, 0.64, 1.24)
+  _swarmHeadLocal.set(0, 0.64 * scale, 1.24 * scale).applyQuaternion(_swarmQuat).add(_swarmPos);
+  _swarmHeadEuler.set(
+    pitch * 0.55 + headPitch,
+    yaw + yawSwish + headYawDiff,
+    roll * 0.5,
+    'YXZ'
+  );
+  _swarmHeadQuat.setFromEuler(_swarmHeadEuler);
+  _swarmMat.compose(_swarmHeadLocal, _swarmHeadQuat, _swarmScale);
+  rig.headMesh.setMatrixAt(index, _swarmMat);
+
+  // Floor-water ripple ring beneath dorsal fin
+  const rScale = scale * (0.75 + ripplePulse * 1.35);
+  _swarmPos.set(x + Math.sin(yaw) * 0.35 * scale, 0.022, z + Math.cos(yaw) * 0.35 * scale);
+  _swarmRippleQuat.identity();
+  _swarmScale.set(rScale, 1, rScale * 1.35);
+  _swarmMat.compose(_swarmPos, _swarmRippleQuat, _swarmScale);
+  rig.rippleMesh.setMatrixAt(index, _swarmMat);
+}
+
+/**
+ * Entity 09-D: Blood-Thirsty Human-Eyed Piranha Swarm (70 Fish = 1 InstancedMesh Draw Call).
+ * Grotesque ~0.35m razor-toothed metallic-crimson Piranhas with oversized bloodshot human eyeballs
+ * and fast GPU darting tail wiggle (Math.sin(time * 18 + i)).
+ */
+export function createPiranhaSwarm(textures: ProceduralTextureSet): PiranhaSwarmRig {
+  const root = new THREE.Group();
+  const parts: THREE.BufferGeometry[] = [];
+
+  // aPartKind:
+  // 0.0 = metallic-crimson body & fins
+  // 1.0 = oversized bloodshot human sclera
+  // 2.0 = razor-sharp ivory teeth
+  // 3.0 = dark eye socket / mouth maw
+  // 4.0 = staring dark-crimson human iris & pupil
+
+  // 1. Deep-Bellied Razor-Finned Metallic-Crimson Torso (canonical ~1.0m length, scaled by ~0.35)
+  const body = new THREE.SphereGeometry(0.18, 9, 7);
+  body.scale(0.64, 1.18, 1.95);
+  body.translate(0, 0, -0.02);
+  parts.push(prepareMergedPart(body, 0.92, 0.13, 0.17, 0.0));
+
+  // Heavy Bulldog Cranium & Protruding Underslung Jaw
+  const snout = new THREE.SphereGeometry(0.125, 8, 7);
+  snout.scale(0.78, 0.92, 1.05);
+  snout.translate(0, 0.02, 0.24);
+  parts.push(prepareMergedPart(snout, 0.85, 0.11, 0.15, 0.0));
+
+  const lowerJaw = new THREE.BoxGeometry(0.145, 0.072, 0.19);
+  lowerJaw.rotateX(0.32);
+  lowerJaw.translate(0, -0.075, 0.28);
+  parts.push(prepareMergedPart(lowerJaw, 0.78, 0.1, 0.14, 0.0));
+
+  // Dark Gaping Mouth Cavity
+  const maw = new THREE.CylinderGeometry(0.068, 0.055, 0.14, 7);
+  maw.rotateX(Math.PI / 2);
+  maw.translate(0, -0.022, 0.27);
+  parts.push(prepareMergedPart(maw, 0.1, 0.015, 0.025, 3.0));
+
+  // Jagged Crimson-Black Dorsal Fin
+  const dorsalShape = new THREE.Shape();
+  dorsalShape.moveTo(0, 0);
+  dorsalShape.lineTo(0.08, 0.18);
+  dorsalShape.lineTo(0.16, 0.11);
+  dorsalShape.lineTo(0.22, 0.15);
+  dorsalShape.lineTo(0.26, 0);
+  dorsalShape.closePath();
+  const dorsal = new THREE.ExtrudeGeometry(dorsalShape, {
+    depth: 0.016,
+    bevelEnabled: false,
+    steps: 1,
+  });
+  dorsal.rotateY(Math.PI / 2);
+  dorsal.translate(-0.008, 0.17, 0.06);
+  parts.push(prepareMergedPart(dorsal, 0.62, 0.06, 0.09, 0.0));
+
+  // Forked Caudal Tail Fin (whips rapidly via aSwimState)
+  const tailShape = new THREE.Shape();
+  tailShape.moveTo(0, 0);
+  tailShape.lineTo(0.18, 0.19);
+  tailShape.lineTo(0.09, 0.01);
+  tailShape.lineTo(0.17, -0.17);
+  tailShape.lineTo(0, -0.02);
+  tailShape.closePath();
+  const tail = new THREE.ExtrudeGeometry(tailShape, {
+    depth: 0.014,
+    bevelEnabled: false,
+    steps: 1,
+  });
+  tail.rotateY(Math.PI / 2);
+  tail.translate(-0.007, 0.0, -0.34);
+  parts.push(prepareMergedPart(tail, 0.65, 0.07, 0.11, 0.0));
+
+  // Swept Pectoral Fins
+  const pecShape = new THREE.Shape();
+  pecShape.moveTo(0, 0);
+  pecShape.lineTo(0.16, -0.05);
+  pecShape.lineTo(0.08, -0.11);
+  pecShape.lineTo(0, -0.05);
+  pecShape.closePath();
+  [-1, 1].forEach((side) => {
+    const pec = new THREE.ExtrudeGeometry(pecShape, {
+      depth: 0.012,
+      bevelEnabled: false,
+      steps: 1,
+    });
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(
+        Math.PI / 2 - 0.2,
+        side === 1 ? -0.42 : Math.PI + 0.42,
+        side * -0.25,
+        'YXZ'
+      )
+    );
+    m.compose(new THREE.Vector3(side * 0.095, -0.05, 0.08), q, new THREE.Vector3(1, 1, 1));
+    pec.applyMatrix4(m);
+    parts.push(prepareMergedPart(pec, 0.68, 0.08, 0.12, 0.0));
+  });
+
+  // Interlocking Razor-Sharp Piranha Teeth (Upper & Lower Jaws)
+  for (let t = -2; t <= 2; t++) {
+    const upTooth = new THREE.ConeGeometry(0.013, 0.052, 4);
+    upTooth.rotateX(Math.PI);
+    upTooth.translate(t * 0.028, 0.002, 0.35 - Math.abs(t) * 0.012);
+    parts.push(prepareMergedPart(upTooth, 0.96, 0.94, 0.87, 2.0));
+
+    const lowTooth = new THREE.ConeGeometry(0.013, 0.052, 4);
+    lowTooth.rotateX(0.3);
+    lowTooth.translate(t * 0.028, -0.048, 0.365 - Math.abs(t) * 0.012);
+    parts.push(prepareMergedPart(lowTooth, 0.96, 0.94, 0.87, 2.0));
+  }
+
+  // Oversized Staring Bloodshot Human Eyeballs (grotesque & disproportionately large)
+  [-1, 1].forEach((side) => {
+    const socket = new THREE.SphereGeometry(0.064, 7, 6);
+    socket.scale(0.8, 1.05, 0.72);
+    socket.translate(side * 0.082, 0.068, 0.25);
+    parts.push(prepareMergedPart(socket, 0.12, 0.015, 0.02, 3.0));
+
+    const sclera = new THREE.SphereGeometry(0.056, 8, 7);
+    sclera.translate(side * 0.094, 0.072, 0.262);
+    parts.push(prepareMergedPart(sclera, 0.98, 0.86, 0.86, 1.0));
+
+    const iris = new THREE.SphereGeometry(0.027, 6, 6);
+    iris.translate(side * 0.122, 0.074, 0.292);
+    parts.push(prepareMergedPart(iris, 0.78, 0.06, 0.06, 4.0));
+
+    const pupil = new THREE.SphereGeometry(0.014, 5, 5);
+    pupil.translate(side * 0.132, 0.074, 0.304);
+    parts.push(prepareMergedPart(pupil, 0.02, 0.005, 0.005, 4.0));
+  });
+
+  const mergedGeo = BufferGeometryUtils.mergeGeometries(parts, false);
+  parts.forEach((g) => g.dispose());
+  if (!mergedGeo) {
+    throw new Error('Failed to merge Entity 09-D Piranha swarm geometries');
+  }
+
+  const swimStateArray = new Float32Array(PIRANHA_SWARM_COUNT * 2);
+  const swimStateAttr = new THREE.InstancedBufferAttribute(swimStateArray, 2);
+  swimStateAttr.setUsage(THREE.DynamicDrawUsage);
+  mergedGeo.setAttribute('aSwimState', swimStateAttr);
+
+  const piranhaMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    normalMap: textures.sharkSkinNormal,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughness: 0.24,
+    metalness: 0.56,
+    vertexColors: true,
+  });
+  piranhaMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+attribute vec2 aSwimState;
+attribute float aPartKind;
+varying float vPartKind;
+varying vec3 vLocalPos;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+vPartKind = aPartKind;
+vLocalPos = position;
+float pTail = clamp((0.10 - transformed.z) / 0.58, 0.0, 1.0);
+transformed.x += sin(aSwimState.x + max(0.0, 0.10 - transformed.z) * 6.2) * aSwimState.y * pTail * pTail;`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying float vPartKind;
+varying vec3 vLocalPos;`
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+if (vPartKind > 0.75 && vPartKind < 1.5) {
+  float vein = smoothstep(0.68, 0.96, abs(sin(vLocalPos.x * 110.0 + sin(vLocalPos.y * 85.0) * 2.4)));
+  diffuseColor.rgb = mix(vColor.rgb, vec3(0.78, 0.07, 0.09), vein * 0.65);
+} else if (vPartKind > 1.5) {
+  diffuseColor.rgb = vColor.rgb;
+}`
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+if (vPartKind > 0.75 && vPartKind < 1.5) {
+  totalEmissiveRadiance += diffuseColor.rgb * 0.24;
+} else if (vPartKind > 3.5) {
+  totalEmissiveRadiance += vColor.rgb * 0.55;
+}`
+      );
+  };
+  piranhaMat.customProgramCacheKey = () => 'piranha_swarm_v1';
+
+  const mesh = new THREE.InstancedMesh(mergedGeo, piranhaMat, PIRANHA_SWARM_COUNT);
+  mesh.frustumCulled = false;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  root.add(mesh);
+
+  return {
+    root,
+    mesh,
+    swimStateAttr,
+    dispose: () => {
+      mergedGeo.dispose();
+      piranhaMat.dispose();
+    },
+  };
+}
+
+/**
+ * Updates one Piranha instance inside the 70-Piranha single-InstancedMesh swarm with zero allocations.
+ */
+export function updatePiranhaSwarmInstance(
+  rig: PiranhaSwarmRig,
+  index: number,
+  x: number,
+  y: number,
+  z: number,
+  yaw: number,
+  pitch: number,
+  roll: number,
+  scale: number,
+  swimPhase: number,
+  tailAmp: number
+): void {
+  const dartYaw = Math.sin(swimPhase) * (tailAmp * 0.48);
+  _swarmPos.set(x, y, z);
+  _swarmEuler.set(pitch, yaw + dartYaw, roll, 'YXZ');
+  _swarmQuat.setFromEuler(_swarmEuler);
+  _swarmScale.setScalar(scale);
+  _swarmMat.compose(_swarmPos, _swarmQuat, _swarmScale);
+  rig.mesh.setMatrixAt(index, _swarmMat);
+  rig.swimStateAttr.setXY(index, swimPhase, tailAmp);
+}
+
 /**
  * Corner-of-the-eye ghostly silhouette & pale distorted face for peripheral hallucinations.
  */
@@ -1796,6 +2637,7 @@ export function animatePaperMapRig(
 export type FirstPersonHeldKind =
   | 'none'
   | 'flashlight'
+  | 'revolver'
   | 'flare'
   | 'bottle'
   | 'eraser'
@@ -1807,6 +2649,7 @@ export type FirstPersonInteractKind =
   | 'lever'
   | 'door'
   | 'throw'
+  | 'shoot'
   | 'sedative';
 
 export interface FirstPersonHandsRig {
@@ -1815,6 +2658,8 @@ export interface FirstPersonHandsRig {
   flashlightGroup: THREE.Group;
   flashlightLensMat: THREE.MeshStandardMaterial;
   flashlightThumb: THREE.Mesh;
+  revolverGroup: THREE.Group;
+  muzzleFlashMesh: THREE.Mesh;
   flareGroup: THREE.Group;
   bottleGroup: THREE.Group;
   eraserGroup: THREE.Group;
@@ -2007,12 +2852,61 @@ export function createFirstPersonHandsRig(textures: ProceduralTextureSet): First
   sedativeGroup.visible = false;
   rightArmPivot.add(sedativeGroup);
 
+  // 6. Rusted Revolver (.38) + Muzzle Flash
+  const revolverGroup = new THREE.Group();
+  const rustedSteelMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x43302b, roughness: 0.68, metalness: 0.82 })
+  );
+  const walnutMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x3b2114, roughness: 0.88, metalness: 0.06 })
+  );
+  const revFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.028, 0.044, 0.115)), rustedSteelMat);
+  revFrame.position.set(0, 0.024, -0.04);
+  revolverGroup.add(revFrame);
+  const revBarrel = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.011, 0.013, 0.135, 8)),
+    rustedSteelMat
+  );
+  revBarrel.rotation.x = Math.PI / 2;
+  revBarrel.position.set(0, 0.038, -0.145);
+  revolverGroup.add(revBarrel);
+  const revCyl = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.022, 0.022, 0.045, 10)),
+    darkMetalMat
+  );
+  revCyl.rotation.x = Math.PI / 2;
+  revCyl.position.set(0, 0.03, -0.055);
+  revolverGroup.add(revCyl);
+  const revGrip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.025, 0.078, 0.036)), walnutMat);
+  revGrip.position.set(0, -0.018, 0.008);
+  revGrip.rotation.x = -0.32;
+  revolverGroup.add(revGrip);
+
+  const muzzleFlashMesh = new THREE.Mesh(
+    trackGeo(new THREE.OctahedronGeometry(0.048, 0)),
+    trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xffb347,
+        transparent: true,
+        opacity: 0.92,
+      })
+    )
+  );
+  muzzleFlashMesh.position.set(0, 0.038, -0.225);
+  muzzleFlashMesh.visible = false;
+  revolverGroup.add(muzzleFlashMesh);
+
+  revolverGroup.visible = false;
+  rightArmPivot.add(revolverGroup);
+
   return {
     root,
     rightArmPivot,
     flashlightGroup,
     flashlightLensMat,
     flashlightThumb,
+    revolverGroup,
+    muzzleFlashMesh,
     flareGroup,
     bottleGroup,
     eraserGroup,
@@ -2046,10 +2940,17 @@ export function animateFirstPersonHandsRig(
 
   rig.root.visible = true;
   rig.flashlightGroup.visible = heldKind === 'flashlight';
+  rig.revolverGroup.visible = heldKind === 'revolver';
   rig.flareGroup.visible = heldKind === 'flare';
   rig.bottleGroup.visible = heldKind === 'bottle';
   rig.eraserGroup.visible = heldKind === 'eraser';
   rig.sedativeGroup.visible = heldKind === 'sedative';
+
+  rig.muzzleFlashMesh.visible =
+    heldKind === 'revolver' && interactKind === 'shoot' && interactProgress > 0 && interactProgress < 0.24;
+  if (rig.muzzleFlashMesh.visible) {
+    rig.muzzleFlashMesh.rotation.z = elapsed * 42;
+  }
 
   rig.flashlightLensMat.emissiveIntensity = flashlightOn ? 2.4 : 0.0;
   rig.flashlightThumb.position.z = flashlightOn ? -0.036 : -0.022;
@@ -2090,6 +2991,11 @@ export function animateFirstPersonHandsRig(
     interactY = actWave * 0.06;
     interactZ = -actWave * 0.12;
     interactRotX = actWave * 0.55;
+  } else if (interactKind === 'shoot') {
+    const kick = interactProgress > 0 ? Math.pow(1 - interactProgress, 2.2) : 0;
+    interactY = kick * 0.048;
+    interactZ = kick * 0.065;
+    interactRotX = kick * 0.52;
   } else if (interactKind === 'sedative') {
     interactX = -actWave * 0.075;
     interactY = actWave * 0.05;

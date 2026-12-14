@@ -127,7 +127,7 @@ export interface MirrorInstance {
   group: THREE.Group;
   reflectionMesh: THREE.Mesh;
   reflectionMat: THREE.MeshBasicMaterial;
-  kind: 'shark' | 'nurse';
+  kind: 'shark' | 'centipede';
   x: number;
   y: number;
   z: number;
@@ -793,7 +793,7 @@ export function buildHospitalProps(
 
       const reflectionMat = trackMat(
         new THREE.MeshBasicMaterial({
-          map: mp.kind === 'shark' ? textures.reflectionSharkMap : textures.reflectionNurseMap,
+          map: mp.kind === 'shark' ? textures.reflectionSharkMap : textures.reflectionCentipedeMap,
           transparent: true,
           opacity: 0,
           depthWrite: false,
@@ -1024,6 +1024,18 @@ export function createWorldItemBuilder() {
   const erWoodGeo = trackGeo(new THREE.BoxGeometry(0.16, 0.026, 0.068));
   const erFeltGeo = trackGeo(new THREE.BoxGeometry(0.162, 0.028, 0.07));
 
+  // Rusted Revolver Materials & Geometries
+  const rustedIronMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x3b2d28, roughness: 0.72, metalness: 0.78 })
+  );
+  const revolverGripMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x452719, roughness: 0.86, metalness: 0.08 })
+  );
+  const revFrameGeo = trackGeo(new THREE.BoxGeometry(0.032, 0.048, 0.12));
+  const revBarrelGeo = trackGeo(new THREE.CylinderGeometry(0.013, 0.015, 0.14, 8));
+  const revCylGeo = trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.048, 10));
+  const revGripGeo = trackGeo(new THREE.BoxGeometry(0.028, 0.082, 0.04));
+
   const createInstance = (
     kind: WorldItemKind,
     x: number,
@@ -1116,6 +1128,36 @@ export function createWorldItemBuilder() {
 
       glintLight = new THREE.PointLight(0xff3344, 0.72, 2.8, 2);
       glintLight.position.set(0, 0.24, 0);
+      group.add(glintLight);
+    } else if (kind === 'revolver') {
+      const revRig = new THREE.Group();
+      revRig.rotation.z = Math.PI / 2;
+      revRig.rotation.y = 0.25;
+      revRig.position.y = 0.032;
+      floatingPart.add(revRig);
+
+      const frame = new THREE.Mesh(revFrameGeo, rustedIronMat);
+      frame.castShadow = true;
+      revRig.add(frame);
+
+      const barrel = new THREE.Mesh(revBarrelGeo, rustedIronMat);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, 0.015, 0.115);
+      barrel.castShadow = true;
+      revRig.add(barrel);
+
+      const cyl = new THREE.Mesh(revCylGeo, darkMetalMat);
+      cyl.rotation.x = Math.PI / 2;
+      cyl.position.set(0, 0.008, 0.018);
+      revRig.add(cyl);
+
+      const grip = new THREE.Mesh(revGripGeo, revolverGripMat);
+      grip.position.set(0, -0.046, -0.058);
+      grip.rotation.x = 0.36;
+      revRig.add(grip);
+
+      glintLight = new THREE.PointLight(0xf59e0b, 0.8, 3.0, 2);
+      glintLight.position.set(0, 0.26, 0);
       group.add(glintLight);
     } else if (kind === 'key') {
       const tape = new THREE.Mesh(tapeBoxGeo, tapeShellMat);

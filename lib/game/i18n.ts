@@ -77,6 +77,13 @@ export interface LocalizationBundle {
     close: string;
     zeroHudWarning: string;
     story: string;
+    classifiedHeader: string;
+    classifiedEntities: {
+      code: string;
+      name: string;
+      zone: string;
+      warning: string;
+    }[];
     pcTitle: string;
     pcControls: [string, string][];
     mobileTitle: string;
@@ -101,7 +108,7 @@ export interface LocalizationBundle {
     tag: string;
     title: string;
     killedByEel: string;
-    killedByNurse: string;
+    killedByCentipede: string;
     killedByShark: string;
     survivalTime: string;
     keysCollected: string;
@@ -120,7 +127,7 @@ export interface LocalizationBundle {
     playAgain: string;
     menu: string;
   };
-  hud: {
+    hud: {
     tapPrefix: string;
     clickPrefix: string;
     rotateLandscape: string;
@@ -135,6 +142,7 @@ export interface LocalizationBundle {
       bottle: string;
       eraser: string;
       flare: string;
+      revolver: string;
     };
   };
   inventory: {
@@ -152,6 +160,8 @@ export interface LocalizationBundle {
       critical: string;
     };
     brainHint: string;
+    bleedingLabel: string;
+    bleedingHint: string;
     actions: {
       equip: string;
       toggleOn: string;
@@ -169,6 +179,7 @@ export interface LocalizationBundle {
       bottle: string;
       eraser: string;
       flare: string;
+      revolver: string;
     };
   };
   mobile: {
@@ -176,10 +187,12 @@ export interface LocalizationBundle {
     map: string;
     throw: string;
     flare: string;
+    shoot: string;
     on: string;
     off: string;
     crouch: string;
     hide: string;
+    jump: string;
   };
   prompts: {
     checkReception: string;
@@ -208,6 +221,15 @@ export interface LocalizationBundle {
     flareThrown: string;
     flareRepelled: string;
     noFlares: string;
+    revolverAcquired: (ammo: number) => string;
+    revolverFiredPanic: string;
+    revolverEmpty: string;
+    revolverNotOwned: string;
+    bleedingWarning: string;
+    bleedingStopped: string;
+    piranhaCalmHint: string;
+    piranhaFrenzyAlert: string;
+    piranhaDistracted: string;
     throwableAcquired: (kind: 'bottle' | 'eraser') => string;
     noThrowables: string;
     curfewAlert: string;
@@ -321,27 +343,56 @@ export const I18N: Record<Language, LocalizationBundle> = {
       zeroHudWarning:
         'KHÔNG HUD HỖ TRỢ — DÙNG BẢN ĐỒ GIẤY [M] & ĐÈN PIN ĐỂ TỰ ĐỊNH VỊ TRONG ĐÊM',
       story:
-        'Khu bệnh viện dã chiến bị niêm phong từ 1998 gồm 4 khu thông nhau: Bệnh Viện Trung Tâm (Nữ Y Tá), Hầm Ngập Nước & Nhà Xác (Cá Mập Trắng Đỏ), Sân Thông & Bãi Xe Cứu Thương 115 (Lươn Khổng Lồ), và Cổng Chính phía Nam. Hãy bật 3 Máy Phát Điện, tìm Chìa Khóa Tổng và ném Pháo Sáng Đỏ để sống sót qua Giờ Giới Nghiêm.',
+        'Khu bệnh viện dã chiến bị niêm phong từ 1998 gồm 4 khu thông nhau: Bệnh Viện Trung Tâm (Con Rết Mặt Người), Hầm Ngập Nước & Vũng Nước Hành Lang (Đàn 32 Con Cá Mập Đỏ & Đàn 70 Con Cá Piranha Mắt Người), Sân Thông & Bãi Xe Cứu Thương 115 (Lươn Khổng Lồ), và Cổng Chính phía Nam. Hãy bật 3 Máy Phát Điện, tìm Chìa Khóa Tổng và sử dụng Pháo Sáng Đỏ, Chai Thủy Tinh hoặc Súng Lục Rỉ Sét để sinh tồn!',
+      classifiedHeader: 'HỒ SƠ MẬT CẤP ĐỘ VN-09 // DANH MỤC THỰC THỂ',
+      classifiedEntities: [
+        {
+          code: '09-A',
+          name: 'Thực thể 09-A — Lươn Khổng Lồ Đầu Người',
+          zone: 'Sân Thông & Bãi Xe 115',
+          warning: 'Trốn trong Xe Cứu Thương 115 khi nghe loa Giới Nghiêm; ném Pháo Sáng để xua đuổi.',
+        },
+        {
+          code: '09-B',
+          name: 'Thực thể 09-B — Con Rết Mặt Người',
+          zone: 'Bệnh Viện Trung Tâm',
+          warning: 'Bò dưới gầm giường và trên trần nhà; lắng nghe tiếng lách tách và đóng cửa chặn đường.',
+        },
+        {
+          code: '09-C',
+          name: 'Thực thể 09-C — Đàn 32 Con Cá Mập Đỏ',
+          zone: 'Hầm Ngập Nước & Hành Lang Ẩm',
+          warning: 'Bầy săn mồi vây quanh; bắn Súng Lục Rỉ Sét hoặc ném Pháo Sáng Đỏ làm cả đàn hoảng loạn 6 giây.',
+        },
+        {
+          code: '09-D',
+          name: 'Thực thể 09-D — Đàn Cá Piranha Mắt Người',
+          zone: 'Hầm Ngập Nước & Vũng Nước Đọng (70 Cá Thể)',
+          warning: 'Tuyệt đối không lội xuống Hầm Ngập Nước khi đang chảy máu. Đi chậm/cúi thấp nếu không bị thương; nếu chúng nổi điên cắn chân, hãy nhảy [Space] lên bậc thang/bục bê tông khô hoặc ném Pháo Sáng Đỏ / Chai Thủy Tinh!',
+        },
+      ],
       pcTitle: 'ĐIỀU KHIỂN PC',
       pcControls: [
         ['W A S D', 'Di chuyển tự do 4 khu vực'],
         ['Chuột / Shift', 'Xoay 360° / Chạy nước rút'],
+        ['Space', 'Nhảy lên bậc thang / bục bê tông khô'],
         ['M', 'Giơ Bản Đồ Giấy vẽ tay'],
         ['E / Nhấp trái', 'Nhặt đồ / Bật Máy Phát / Mở Cổng'],
         ['F / 1', 'Bật tắt Đèn Pin (soi Bản Đồ)'],
+        ['V / 3', 'Bắn Súng Lục Rỉ Sét (xua đàn Cá Mập 6s)'],
         ['G / Chuột phải', 'Ném Chai / Giẻ đánh lạc hướng'],
-        ['R / 5', 'Ném Pháo Sáng Đỏ (xua quái 6s)'],
+        ['R / 5', 'Ném Pháo Sáng Đỏ (xua quái & Piranha)'],
         ['C / Ctrl / Q-E', 'Ngồi thấp (chui Xe 115) / Nghiêng'],
-        ['Tab / 2', 'Mở Túi Đồ / Thay Pin'],
+        ['Tab / 2', 'Mở Túi Đồ / Thay Pin / Băng bó'],
       ],
       mobileTitle: 'ĐIỀU KHIỂN CẢM ỨNG',
       mobileControls: [
         ['Nửa trái màn hình', 'Joystick di chuyển & chạy'],
         ['Nửa phải màn hình', 'Vuốt nhìn 360° thuần túy'],
+        ['Nút Nhảy / Ngồi', 'Nhảy lên bục khô thoát Piranha / Cúi thấp'],
         ['Nút Bản Đồ', 'Giơ / hạ Bản Đồ Giấy'],
         ['Nút Tay / Dùng', 'Nhặt đồ / Bật Máy Phát / Mở Cổng'],
-        ['Nút Pháo Sáng', 'Ném Pháo Sáng Đỏ xua Cá Mập & Lươn'],
-        ['Nút Ngồi (góc phải)', 'Cúi thấp trốn vào Xe Cứu Thương'],
+        ['Nút Súng / Pháo / Ném', 'Bắn Súng Lục, ném Pháo Sáng hoặc Chai'],
       ],
       touchToggleLabel: 'CHẾ ĐỘ CẢM ỨNG',
       enabled: 'BẬT',
@@ -363,8 +414,8 @@ export const I18N: Record<Language, LocalizationBundle> = {
       tag: 'MẤT TÍN HIỆU SINH TỒN',
       title: 'ĐÃ TỬ NẠN',
       killedByEel: 'BỊ LƯƠN KHỔNG LỒ ĐẦU NGƯỜI NUỐT CHỬNG TRONG MÀN SƯƠNG.',
-      killedByNurse: 'BỊ NỮ Y TÁ VẶN VẸO ĐOẠT MẠNG BẰNG CƯA XƯƠNG.',
-      killedByShark: 'BỊ CÁ MẬP TRẮNG ĐỎ XÉ XÁC DƯỚI LÀN NƯỚC ĐEN.',
+      killedByCentipede: 'BỊ CON RẾT MẶT NGƯỜI BÒ TRÊN TRẦN NHÀ XÉ NÁT.',
+      killedByShark: 'BỊ ĐÀN 32 CON CÁ MẬP ĐỎ XÉ XÁC DƯỚI LÀN NƯỚC ĐEN.',
       survivalTime: 'THỜI GIAN SỐNG',
       keysCollected: 'MÁY PHÁT ĐÃ BẬT',
       retry: 'THỬ LẠI',
@@ -397,6 +448,7 @@ export const I18N: Record<Language, LocalizationBundle> = {
         bottle: 'CHAI THỦY TINH',
         eraser: 'GIẺ LAU BẢNG',
         flare: 'PHÁO SÁNG',
+        revolver: 'SÚNG LỤC RỈ SÉT',
       },
     },
     inventory: {
@@ -414,6 +466,8 @@ export const I18N: Record<Language, LocalizationBundle> = {
         critical: 'SUY SỤP TÂM THẦN',
       },
       brainHint: 'Tìm Thuốc An Thần hoặc đứng dưới ánh đèn ấm để phục hồi não bộ.',
+      bleedingLabel: 'CẢNH BÁO: VẾT THƯƠNG ĐANG CHẢY MÁU',
+      bleedingHint: 'Mùi máu sẽ kích động Đàn 70 Cá Piranha! Dùng Thuốc An Thần để cầm máu ngay.',
       actions: {
         equip: 'TRANG BỊ / CẦM TRÊN TAY',
         toggleOn: 'TRANG BỊ / BẬT ĐÈN',
@@ -427,10 +481,11 @@ export const I18N: Record<Language, LocalizationBundle> = {
         battery: 'Pin kiềm dự phòng giúp sạc lại +65% dung lượng cho Đèn Pin Cũ.',
         masterKey: 'Chìa khóa thép nặng mở khóa Cổng Chính sau khi bật đủ 3 Máy Phát Điện.',
         map: 'Bản đồ vẽ tay sơ đồ 4 khu vực bệnh viện. Cần bật đèn pin để soi rõ trong đêm.',
-        sedative: 'Lọ thuốc an thần bệnh viện. Uống ngay để đảo ngược quá trình teo não (+45%).',
-        bottle: 'Chai thủy tinh rỗng. Ném xuống sàn tạo tiếng vỡ đánh lạc hướng quái vật.',
+        sedative: 'Lọ thuốc an thần & băng gạc bệnh viện. Dùng ngay để cầm máu và đảo ngược quá trình teo não (+45%).',
+        bottle: 'Chai thủy tinh rỗng. Ném xuống sàn hoặc mặt nước để đánh lạc hướng quái vật & đàn Piranha.',
         eraser: 'Giẻ lau bảng cũ. Ném đi để tạo âm thanh thu hút sự chú ý.',
-        flare: 'Pháo sáng đỏ khẩn cấp. Tỏa ánh sáng chói lòa xua đuổi Cá Mập Đỏ & Lươn trong 6 giây.',
+        flare: 'Pháo sáng đỏ khẩn cấp. Tỏa ánh sáng chói lòa làm đàn Cá Mập Đỏ, Piranha & Lươn hoảng loạn tháo chạy.',
+        revolver: 'Khẩu súng lục rỉ sét (.38). Tiếng nổ đinh tai làm cả đàn 32 Cá Mập Đỏ hoảng loạn tản ra tứ phía trong 6 giây.',
       },
     },
     mobile: {
@@ -438,10 +493,12 @@ export const I18N: Record<Language, LocalizationBundle> = {
       map: 'BẢN ĐỒ',
       throw: 'NÉM',
       flare: 'PHÁO',
+      shoot: 'BẮN',
       on: 'BẬT',
       off: 'TẮT',
       crouch: 'Ngồi xuống',
       hide: 'Đứng dậy',
+      jump: 'Nhảy',
     },
     prompts: {
       checkReception: 'Kiểm tra bàn tiếp đón lấy Đèn Pin & Bản Đồ. Bật 3 máy phát để thoát...',
@@ -468,10 +525,20 @@ export const I18N: Record<Language, LocalizationBundle> = {
       allGeneratorsLit: 'CẢ 3 MÁY PHÁT ĐÃ SÁNG! Hãy mang Chìa Khóa ra CỔNG CHÍNH phía Nam!',
       gateReady: 'ĐỦ ĐIỆN & CHÌA KHÓA! Tiến về CỔNG CHÍNH phía Nam để thoát ra!',
       flareAcquired: (count) =>
-        `Đã nhặt Pháo Sáng (x${count}). Bấm [R] hoặc mở Túi để ném xua Cá Mập & Lươn.`,
+        `Đã nhặt Pháo Sáng (x${count}). Bấm [R] hoặc mở Túi để ném làm đàn 32 Cá Mập hoảng loạn.`,
       flareThrown: 'Đã châm Pháo Sáng Đỏ!',
-      flareRepelled: 'Ánh pháo sáng đỏ làm quái vật hoảng loạn tháo chạy!',
+      flareRepelled: 'Ánh pháo sáng đỏ làm cả đàn 32 Cá Mập Đỏ hoảng loạn tháo chạy!',
       noFlares: 'Không còn Pháo Sáng!',
+      revolverAcquired: (ammo) =>
+        `Đã nhặt Súng Lục Rỉ Sét (${ammo} viên). Bấm [V] / [3] để bắn khiến đàn 32 Cá Mập tán loạn!`,
+      revolverFiredPanic: 'TIẾNG SÚNG NỔ VANG! CẢ ĐÀN 32 CÁ MẬP ĐỎ HOẢNG LOẠN TẢN RA TỨ PHÍA (6s)!',
+      revolverEmpty: 'Súng Lục Rỉ Sét đã hết đạn!',
+      revolverNotOwned: 'Chưa tìm thấy Súng Lục Rỉ Sét!',
+      bleedingWarning: 'VẾT THƯƠNG ĐANG CHẢY MÁU — TUYỆT ĐỐI KHÔNG LỘI XUỐNG HẦM NGẬP NƯỚC!',
+      bleedingStopped: 'Đã cầm máu & dịu cơn hoảng loạn (+45% Não Bộ).',
+      piranhaCalmHint: 'Đàn Cá Piranha Mắt Người đang lượn quanh chân... Bước thật chậm để không kích động chúng.',
+      piranhaFrenzyAlert: 'ĐÀN 70 CÁ PIRANHA KHÁT MÁU ĐANG CẮN XÉ! NHẢY [SPACE] LÊN BỤC KHÔ HOẶC NÉM PHÁO SÁNG / CHAI!',
+      piranhaDistracted: 'Đàn Cá Piranha bị thu hút & tản ra khỏi mắt cá chân bạn!',
       throwableAcquired: (kind) =>
         kind === 'bottle'
           ? 'Đã nhặt Chai Thủy Tinh. Bấm [G] / Chuột Phải hoặc mở Túi để ném.'
@@ -503,6 +570,7 @@ export const I18N: Record<Language, LocalizationBundle> = {
         map: 'Lấy Bản Đồ Giấy',
         sedative: 'Nhặt Thuốc An Thần',
         flare: 'Nhặt Pháo Sáng',
+        revolver: 'Nhặt Súng Lục Rỉ Sét',
         bottle: 'Nhặt Chai Thủy Tinh',
         eraser: 'Nhặt Giẻ Lau Bảng',
       },
@@ -602,27 +670,56 @@ export const I18N: Record<Language, LocalizationBundle> = {
       zeroHudWarning:
         'ZERO HUD — RAISE THE HANDHELD PAPER MAP [M] WITH YOUR FLASHLIGHT TO NAVIGATE',
       story:
-        'A 300m sealed medical complex connects 4 explorable zones: Central Hospital (Twisted Nurse), Flooded Culvert & Morgue (Crimson Shark), Misty Pine Courtyard & Ambulance 115 Lot (Giant Eel), and South Main Gate Watchtower. Start 3 Generators, find the Gate Master Key, and throw Red Flares to survive Curfew.',
+        'A 300m sealed medical complex connects 4 explorable zones: Central Hospital (Hospital Centipede), Flooded Culvert & Wet Corridors (32 Crimson Sharks & 70 Human-Eyed Piranhas), Misty Pine Courtyard & Ambulance 115 Lot (Giant Eel), and South Main Gate Watchtower. Power 3 Generators, find the Master Key, and survive!',
+      classifiedHeader: 'CLASSIFIED FILE LEVEL VN-09 // ENTITY REGISTRY',
+      classifiedEntities: [
+        {
+          code: '09-A',
+          name: 'Entity 09-A — Giant Human-Headed Eel',
+          zone: 'Pine Courtyard & Ambulance 115 Lot',
+          warning: 'Hide inside Ambulance bays during Curfew sweeps; throw Red Flares to repel it.',
+        },
+        {
+          code: '09-B',
+          name: 'Entity 09-B — The Hospital Centipede',
+          zone: 'Central Hospital Wards',
+          warning: 'Crawls across walls, ceilings, and beneath beds; listen for rapid mandible clicks.',
+        },
+        {
+          code: '09-C',
+          name: 'Entity 09-C — 32 Crimson Great White Swarm',
+          zone: 'Flooded Culvert & Wet Corridors',
+          warning: 'Fire the Rusted Revolver or throw a Red Flare to scatter the swarm for 6 seconds.',
+        },
+        {
+          code: '09-D',
+          name: 'Entity 09-D — Human-Eyed Piranha Swarm',
+          zone: 'Flooded Tunnel & Wet Puddles (70 Fish)',
+          warning: 'Never wade into the Flooded Tunnel while bleeding. Crouch/walk slowly if uninjured; if they erupt into an ankle-biting frenzy, jump [Space] onto dry concrete stairs/ledges or throw a Red Flare / Glass Bottle!',
+        },
+      ],
       pcTitle: 'PC CONTROLS',
       pcControls: [
         ['W A S D', 'Explore all 4 compound zones'],
         ['Mouse / Shift', '360° look / Sprint'],
+        ['Space', 'Jump onto dry stairs / concrete ledges'],
         ['M', 'Raise handheld Paper Map'],
         ['E / Left-Click', 'Pick up / Start Generator / Open Gate'],
         ['F / 1', 'Flashlight toggle (lights Paper Map)'],
+        ['V / 3', 'Fire Rusted Revolver (scatters 32 Sharks 6s)'],
         ['G / Right-Click', 'Throw Bottle / Eraser distraction'],
-        ['R / 5', 'Throw Red Flare (repels monsters 6s)'],
+        ['R / 5', 'Throw Red Flare (repels Sharks & Piranhas)'],
         ['C / Ctrl / Q-E', 'Crouch inside Ambulances / Lean'],
-        ['Tab / 2', 'Open Bag / Swap Battery'],
+        ['Tab / 2', 'Open Bag / Swap Battery / Bandage'],
       ],
       mobileTitle: 'TOUCH CONTROLS',
       mobileControls: [
         ['Left Screen Drag', 'Move & Sprint Joystick'],
         ['Right Screen Drag', 'Pure 360° Camera Look'],
+        ['Jump / Crouch Btn', 'Hop onto dry ledges / Crouch in water'],
         ['Map Button', 'Raise / Lower Paper Map'],
         ['Hand / Use Button', 'Pick up / Start Generator / Open Gate'],
-        ['Flare Button', 'Throw Red Flare to repel Shark & Eel'],
-        ['Bottom-Right Btn', 'Crouch inside Ambulance 115 bays'],
+        ['Shoot / Flare / Throw', 'Fire Revolver, throw Flare or Bottle'],
       ],
       touchToggleLabel: 'TOUCH MODE',
       enabled: 'ON',
@@ -644,8 +741,8 @@ export const I18N: Record<Language, LocalizationBundle> = {
       tag: 'SIGNAL LOST',
       title: 'TERMINATED',
       killedByEel: 'DEVOURED BY THE GIANT HUMAN-HEADED EEL IN THE MIST.',
-      killedByNurse: 'TAKEN BY THE TWISTED NURSE IN THE DARK.',
-      killedByShark: 'MAULED BY THE CRIMSON GREAT WHITE SHARK.',
+      killedByCentipede: 'SWARMED BY THE HOSPITAL CENTIPEDE FROM THE CEILING.',
+      killedByShark: 'MAULED BY THE 32 CRIMSON GREAT WHITE SHARK SWARM.',
       survivalTime: 'SURVIVAL TIME',
       keysCollected: 'GENERATORS ONLINE',
       retry: 'TRY AGAIN',
@@ -678,6 +775,7 @@ export const I18N: Record<Language, LocalizationBundle> = {
         bottle: 'GLASS BOTTLE',
         eraser: 'CHALK ERASER',
         flare: 'RED FLARE',
+        revolver: 'RUSTED REVOLVER',
       },
     },
     inventory: {
@@ -695,6 +793,8 @@ export const I18N: Record<Language, LocalizationBundle> = {
         critical: 'PSYCHOTIC COLLAPSE',
       },
       brainHint: 'Use Tranquilizer Pills or stand near warm light pools to recover.',
+      bleedingLabel: 'WARNING: ACTIVE BLEEDING',
+      bleedingHint: 'The scent of blood triggers the 70-Piranha Swarm! Use Tranquilizers to stop bleeding.',
       actions: {
         equip: 'EQUIP / HOLD',
         toggleOn: 'EQUIP / TURN ON',
@@ -708,10 +808,11 @@ export const I18N: Record<Language, LocalizationBundle> = {
         battery: 'Spare alkaline cells that restore +65% charge to your Old Flashlight.',
         masterKey: 'Heavy compound master key required to unlock the South Main Gate.',
         map: 'Hand-drawn 300m compound map. Turn on your flashlight to inspect details.',
-        sedative: 'Hospital tranquilizer bottle. Swallowing reverses brain atrophy (+45%).',
-        bottle: 'Empty glass bottle. Throw onto hard floors to lure monsters away.',
+        sedative: 'Hospital tranquilizer & gauze. Stops active bleeding and reverses brain shrinkage (+45%).',
+        bottle: 'Empty glass bottle. Throw onto hard floors or water to distract monsters & Piranhas.',
         eraser: 'Old chalk eraser. Creates a soft distraction thud on impact.',
-        flare: 'Emergency crimson flare. Blinds and repels the Shark and Eel for 6 seconds.',
+        flare: 'Emergency crimson flare. Scatters the 32 Sharks, Piranha Swarm & Eel for 6 seconds.',
+        revolver: 'Corroded .38 revolver. One deafening shot triggers a 6-second mass panic across all 32 Sharks.',
       },
     },
     mobile: {
@@ -719,10 +820,12 @@ export const I18N: Record<Language, LocalizationBundle> = {
       map: 'MAP',
       throw: 'THROW',
       flare: 'FLARE',
+      shoot: 'FIRE',
       on: 'ON',
       off: 'OFF',
       crouch: 'Crouch',
       hide: 'Stand',
+      jump: 'Jump',
     },
     prompts: {
       checkReception: 'Grab the flashlight and paper map on the desk. Power 3 generators...',
@@ -749,10 +852,20 @@ export const I18N: Record<Language, LocalizationBundle> = {
       allGeneratorsLit: 'ALL 3 GENERATORS ONLINE! Bring the Master Key to the South Main Gate!',
       gateReady: 'POWER & MASTER KEY READY! Head to the South Main Gate to escape!',
       flareAcquired: (count) =>
-        `Picked up Red Flare (x${count}). Press [R] or open Bag to repel Shark & Eel.`,
+        `Picked up Red Flare (x${count}). Press [R] or open Bag to scatter the 32-Shark Swarm.`,
       flareThrown: 'Red Emergency Flare ignited!',
-      flareRepelled: 'The blinding crimson flare drove the creature back!',
+      flareRepelled: 'The blinding crimson flare sent the 32-Shark Swarm scattering in panic!',
       noFlares: 'No Red Flares left!',
+      revolverAcquired: (ammo) =>
+        `Picked up Rusted Revolver (${ammo} rounds). Press [V] / [3] to scatter the 32 Sharks!`,
+      revolverFiredPanic: 'GUNSHOT ECHOES! ALL 32 SHARKS SCATTER IN MASS PANIC (6s)!',
+      revolverEmpty: 'Rusted Revolver is out of ammunition!',
+      revolverNotOwned: 'You have not found the Rusted Revolver yet!',
+      bleedingWarning: 'YOU ARE BLEEDING — DO NOT ENTER FLOODED WATER!',
+      bleedingStopped: 'Bleeding stopped & hallucinations faded (+45% Brain Integrity).',
+      piranhaCalmHint: 'Human-Eyed Piranhas drift around your ankles... Walk slowly to avoid provoking them.',
+      piranhaFrenzyAlert: '70 BLOOD-THIRSTY PIRANHAS FRENZYING! JUMP [SPACE] ONTO DRY LEDGES OR THROW FLARE / BOTTLE!',
+      piranhaDistracted: 'The Piranha swarm broke away from your ankles!',
       throwableAcquired: (kind) =>
         kind === 'bottle'
           ? 'Picked up Glass Bottle. Press [G] / Right-Click or open Bag to throw.'
@@ -784,6 +897,7 @@ export const I18N: Record<Language, LocalizationBundle> = {
         map: 'Take Paper Map',
         sedative: 'Take Tranquilizer Pills',
         flare: 'Take Red Flare',
+        revolver: 'Take Rusted Revolver',
         bottle: 'Take Glass Bottle',
         eraser: 'Take Chalk Eraser',
       },
