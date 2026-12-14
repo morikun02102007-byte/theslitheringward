@@ -2425,6 +2425,123 @@ export class BackroomsAudio {
     });
   }
 
+  public createPeerVoicePanner(stream: MediaStream): {
+    setPosition: (x: number, y: number, z: number, occluded: boolean) => void;
+    dispose: () => void;
+  } | null {
+    if (!this.ctx || !this.compressor) return null;
+    try {
+      const source = this.ctx.createMediaStreamSource(stream);
+      const panner = this.ctx.createPanner();
+      panner.panningModel = 'HRTF';
+      panner.distanceModel = 'inverse';
+      panner.refDistance = 2.0;
+      panner.maxDistance = 26.0;
+      panner.rolloffFactor = 1.25;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(16000, this.ctx.currentTime);
+      filter.Q.setValueAtTime(0.7, this.ctx.currentTime);
+
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(1.0, this.ctx.currentTime);
+
+      source.connect(filter).connect(gain).connect(panner).connect(this.compressor);
+
+      return {
+        setPosition: (x: number, y: number, z: number, occluded: boolean) => {
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          if (panner.positionX) {
+            panner.positionX.setTargetAtTime(x, now, 0.05);
+            panner.positionY.setTargetAtTime(y, now, 0.05);
+            panner.positionZ.setTargetAtTime(z, now, 0.05);
+          } else {
+            panner.setPosition(x, y, z);
+          }
+          filter.frequency.setTargetAtTime(occluded ? 480 : 16000, now, 0.1);
+          gain.gain.setTargetAtTime(occluded ? 0.45 : 1.0, now, 0.1);
+        },
+        dispose: () => {
+          try {
+            source.disconnect();
+            filter.disconnect();
+            gain.disconnect();
+            panner.disconnect();
+          } catch {
+            // Ignore disconnect errors
+          }
+        },
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  public playDownedScream(): void {
+    if (!this.ctx || !this.compressor || this.muted) return;
+    const now = this.ctx.currentTime;
+    this.triggerDucking(0.25, 0.6, 0.8);
+
+    // Dissonant sub boom + agonizing gasp
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(180, now);
+    osc.frequency.exponentialRampToValueAtTime(45, now + 0.6);
+
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(420, now);
+    bp.Q.setValueAtTime(2.2, now);
+
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.38, now + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
+
+    osc.connect(bp).connect(g).connect(this.compressor);
+    osc.start(now);
+    osc.stop(now + 0.75);
+  }
+
+  public playReviveProgress(rate: number): void {
+    if (!this.ctx || !this.compressor || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(220 + rate * 320, now);
+
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.09, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+
+    osc.connect(g).connect(this.compressor);
+    osc.start(now);
+    osc.stop(now + 0.14);
+  }
+
+  public playReviveSuccess(): void {
+    if (!this.ctx || !this.compressor || this.muted) return;
+    const now = this.ctx.currentTime;
+    [329.63, 440.0, 659.25].forEach((freq, idx) => {
+      if (!this.ctx || !this.compressor) return;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.06);
+
+      g.gain.setValueAtTime(0.001, now + idx * 0.06);
+      g.gain.linearRampToValueAtTime(0.16, now + idx * 0.06 + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.06 + 0.45);
+
+      osc.connect(g).connect(this.compressor);
+      osc.start(now + idx * 0.06);
+      osc.stop(now + idx * 0.06 + 0.5);
+    });
+  }
+
   public playJumpscare(): void {
     this.playEelJumpscare();
   }

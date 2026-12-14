@@ -27,15 +27,49 @@ export interface LocalizationBundle {
     continueGame: string;
     savedProgress: (genLit: number, total: number, timeStr: string) => string;
     newGame: string;
+    coopMode: string;
     difficulty: string;
     difficultyLabels: Record<DifficultyMode, string>;
     graphics: string;
     graphicsLabels: Record<GraphicsQuality, string>;
+    rayTracing: string;
+    rayTracingLabels: Record<'on' | 'off', string>;
+    rayTracingTooltip: string;
     guide: string;
     normalObjective: string;
     nightmareObjective: string;
     touchOn: string;
     touchOff: string;
+  };
+  coop: {
+    lobbyTitle: string;
+    subtitle: string;
+    hostTitle: string;
+    joinTitle: string;
+    roomCodeLabel: string;
+    generateCode: string;
+    copyCode: string;
+    copied: string;
+    enterCode: string;
+    joinButton: string;
+    leaveButton: string;
+    playerListTitle: string;
+    playerCount: (cur: number, max: number) => string;
+    readyStatus: string;
+    notReadyStatus: string;
+    hostTag: string;
+    startGame: string;
+    waitingForHost: string;
+    voiceChatToggle: string;
+    voiceChatOn: string;
+    voiceChatOff: string;
+    voiceChatDesc: string;
+    downedAlert: (name: string) => string;
+    revivingPrompt: string;
+    revivedNotice: string;
+    youAreDowned: string;
+    allDownedMessage: string;
+    connectionError: string;
   };
   guide: {
     kicker: string;
@@ -187,6 +221,7 @@ export interface LocalizationBundle {
     openMainGatePrompt: string;
     escapeSprintNow: string;
     elevatorLocked: (remainingGen: number, hasKey?: boolean) => string;
+    reviveTeammatePrompt: string;
     interactLabels: Record<WorldItemKind, string>;
   };
 }
@@ -221,6 +256,7 @@ export const I18N: Record<Language, LocalizationBundle> = {
       savedProgress: (genLit, total, timeStr) =>
         `MÁY PHÁT ${genLit}/${total} • ${timeStr}`,
       newGame: 'CHƠI MỚI',
+      coopMode: 'CHƠI CÙNG BẠN BÈ (CO-OP 2–4 NGƯỜI)',
       difficulty: 'ĐỘ KHÓ',
       difficultyLabels: {
         normal: 'BÌNH THƯỜNG',
@@ -232,6 +268,13 @@ export const I18N: Record<Language, LocalizationBundle> = {
         balanced: 'CÂN BẰNG',
         ultra: 'SIÊU THỰC (UE5)',
       },
+      rayTracing: 'RAY TRACING',
+      rayTracingLabels: {
+        on: 'BẬT',
+        off: 'TẮT',
+      },
+      rayTracingTooltip:
+        'Bật phản chiếu thời gian thực & đổ bóng siêu nét (Khuyên dùng cho PC cấu hình mạnh).',
       guide: 'HƯỚNG DẪN SINH TỒN',
       normalObjective:
         'BẬT 3 MÁY PHÁT ĐIỆN & TÌM CHÌA KHÓA TỔNG QUA 4 KHU VỰC ĐỂ MỞ CỔNG CHÍNH.',
@@ -239,6 +282,37 @@ export const I18N: Record<Language, LocalizationBundle> = {
         'ÁC MỘNG: 3 THỰC THỂ SĂN ĐỘC LẬP • GIỜ GIỚI NGHIÊM KHẮC NGHIỆT • PIN CẠN NHANH.',
       touchOn: 'CẢM ỨNG: BẬT',
       touchOff: 'CẢM ỨNG: TẮT',
+    },
+    coop: {
+      lobbyTitle: 'PHÒNG CHỜ CO-OP TRỰC TUYẾN',
+      subtitle: 'KẾT NỐI SERVERLESS WEBRTC (PEERJS) • 2–4 NGƯỜI CHƠI TRÊN VERCEL',
+      hostTitle: 'TẠO PHÒNG MỚI',
+      joinTitle: 'VÀO PHÒNG BẠN BÈ',
+      roomCodeLabel: 'MÃ PHÒNG',
+      generateCode: 'TẠO MÃ MỚI',
+      copyCode: 'CHÉP MÃ',
+      copied: 'ĐÃ CHÉP!',
+      enterCode: 'Nhập mã phòng (VD: BENH-84)',
+      joinButton: 'VÀO PHÒNG NGAY',
+      leaveButton: 'RỜI PHÒNG',
+      playerListTitle: 'ĐỒNG ĐỘI SINH TỒN',
+      playerCount: (cur, max) => `${cur}/${max} Người chơi`,
+      readyStatus: 'SẴN SÀNG',
+      notReadyStatus: 'ĐANG CHỜ',
+      hostTag: 'CHỦ PHÒNG',
+      startGame: 'BẮT ĐẦU VÀO KHU BỆNH ÁN',
+      waitingForHost: 'Đang đợi chủ phòng bấm bắt đầu...',
+      voiceChatToggle: 'MIC / TRÒ CHUYỆN GẦN',
+      voiceChatOn: 'MIC: BẬT',
+      voiceChatOff: 'MIC: TẮT',
+      voiceChatDesc:
+        'Âm thanh 3D không gian Three.js — Giọng nói nhỏ dần theo khoảng cách và bị tường chặn lại.',
+      downedAlert: (name) => `${name} ĐÃ BỊ THƯƠNG NẶNG! CHẠY ĐẾN CỨU NGAY!`,
+      revivingPrompt: 'CỨU ĐỒNG ĐỘI (GIỮ E / CHẠM)',
+      revivedNotice: 'ĐÃ HỒI SINH ĐỒNG ĐỘI THÀNH CÔNG!',
+      youAreDowned: 'BẠN ĐANG BỊ THƯƠNG NẶNG! BÒ TRỐN VÀ CHỜ ĐỒNG ĐỘI ĐẾN CỨU!',
+      allDownedMessage: 'TẤT CẢ ĐỒNG ĐỘI ĐÃ GỤC NGÃ TRƯỚC CÁC THỰC THỂ...',
+      connectionError: 'Không thể kết nối tới phòng. Vui lòng kiểm tra mã phòng.',
     },
     guide: {
       kicker: 'CẨM NANG SINH TỒN // 4 KHU VỰC MỞ',
@@ -420,6 +494,7 @@ export const I18N: Record<Language, LocalizationBundle> = {
       escapeSprintNow: 'CỔNG ĐÃ MỞ — CHẠY THẲNG RA NGOÀI NGAY!',
       elevatorLocked: (remGen, hasKey = false) =>
         `Cổng Chính Khóa · Cần ${remGen} máy phát${hasKey ? '' : ' + Chìa Khóa'}`,
+      reviveTeammatePrompt: 'Cứu Đồng Đội (Giữ E)',
       interactLabels: {
         flashlight: 'Lấy Đèn Pin Cũ',
         battery: 'Nhặt Pin Kiềm',
@@ -462,6 +537,7 @@ export const I18N: Record<Language, LocalizationBundle> = {
       savedProgress: (genLit, total, timeStr) =>
         `GENERATORS ${genLit}/${total} • ${timeStr}`,
       newGame: 'NEW GAME',
+      coopMode: 'PLAY WITH FRIENDS (2–4 CO-OP)',
       difficulty: 'DIFFICULTY',
       difficultyLabels: {
         normal: 'NORMAL',
@@ -473,6 +549,13 @@ export const I18N: Record<Language, LocalizationBundle> = {
         balanced: 'BALANCED',
         ultra: 'ULTRA (UE5)',
       },
+      rayTracing: 'RAY TRACING',
+      rayTracingLabels: {
+        on: 'ON',
+        off: 'OFF',
+      },
+      rayTracingTooltip:
+        'Enable real-time planar reflections & ultra-crisp shadows (Recommended for high-end PC).',
       guide: 'SURVIVAL GUIDE',
       normalObjective:
         'POWER 3 GENERATORS & FIND THE GATE MASTER KEY ACROSS 4 ZONES TO ESCAPE.',
@@ -480,6 +563,37 @@ export const I18N: Record<Language, LocalizationBundle> = {
         'NIGHTMARE: INDEPENDENT HUNTERS • HARSH CURFEW SWEEPS • FAST DRAIN.',
       touchOn: 'TOUCH: ON',
       touchOff: 'TOUCH: OFF',
+    },
+    coop: {
+      lobbyTitle: 'ONLINE CO-OP LOBBY',
+      subtitle: 'SERVERLESS WEBRTC (PEERJS) • 2–4 PLAYERS COMPATIBLE ON VERCEL',
+      hostTitle: 'HOST NEW ROOM',
+      joinTitle: 'JOIN FRIEND ROOM',
+      roomCodeLabel: 'ROOM CODE',
+      generateCode: 'NEW CODE',
+      copyCode: 'COPY',
+      copied: 'COPIED!',
+      enterCode: 'Enter room code (e.g. BENH-84)',
+      joinButton: 'JOIN ROOM NOW',
+      leaveButton: 'LEAVE ROOM',
+      playerListTitle: 'SURVIVOR SQUAD',
+      playerCount: (cur, max) => `${cur}/${max} Players`,
+      readyStatus: 'READY',
+      notReadyStatus: 'WAITING',
+      hostTag: 'HOST',
+      startGame: 'ENTER THE WARD',
+      waitingForHost: 'Waiting for host to launch...',
+      voiceChatToggle: 'PROXIMITY VOICE CHAT',
+      voiceChatOn: 'MIC: ON',
+      voiceChatOff: 'MIC: OFF',
+      voiceChatDesc:
+        'Three.js 3D spatial audio — voices attenuate with distance and muffle behind closed walls.',
+      downedAlert: (name) => `${name} HAS BEEN DOWNED! RUSH TO REVIVE THEM!`,
+      revivingPrompt: 'REVIVE TEAMMATE (HOLD E / TAP)',
+      revivedNotice: 'TEAMMATE REVIVED SUCCESSFULLY!',
+      youAreDowned: 'YOU ARE CRITICALLY INJURED! CRAWL TO COVER AND AWAIT RESCUE!',
+      allDownedMessage: 'ALL SQUAD MEMBERS HAVE FALLEN TO THE ENTITIES...',
+      connectionError: 'Could not connect to room. Please check the room code.',
     },
     guide: {
       kicker: 'FIELD SURVIVAL MANUAL // 4 OPEN ZONES',
@@ -661,6 +775,7 @@ export const I18N: Record<Language, LocalizationBundle> = {
       escapeSprintNow: 'GATE OPEN — SPRINT THROUGH THE MAIN GATE NOW!',
       elevatorLocked: (remGen, hasKey = false) =>
         `Main Gate Locked · Need ${remGen} generator(s)${hasKey ? '' : ' + Master Key'}`,
+      reviveTeammatePrompt: 'Revive Teammate (Hold E)',
       interactLabels: {
         flashlight: 'Take Old Flashlight',
         battery: 'Take Alkaline Battery',

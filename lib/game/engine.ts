@@ -87,6 +87,7 @@ import {
   WorldPoint,
   ZoneId,
 } from './types';
+import { MultiplayerManager } from './multiplayer';
 
 const TOTAL_KEYS = 3;
 const TOTAL_GENERATORS = 3;
@@ -252,6 +253,24 @@ export class BackroomsEngine {
   private language: Language = 'vi';
   private difficulty: DifficultyMode = 'normal';
   private graphicsQuality: GraphicsQuality = 'ultra';
+  private rayTracing = false;
+  private targetPixelRatio = 1.0;
+  private currentEffectiveDpr = 1.0;
+  private frameTimes: number[] = [];
+  private dprCheckTimer = 0;
+  private indoorFloorMat: THREE.MeshPhysicalMaterial | null = null;
+  private culvertWaterMat: THREE.MeshPhysicalMaterial | null = null;
+
+  // 2-4 Player Online Co-op Multiplayer
+  private multiplayer: MultiplayerManager;
+  private coopLobbyOpen = false;
+  private isDowned = false;
+  private downedTimer = 0;
+  private reviveProgress = 0;
+  private isReviving = false;
+  private isHoldingRevive = false;
+  private hostMonsterBroadcastTimer = 0;
+
   private transitionTimer = 0;
   private transitionFade = 0;
   private escapeTimer = 0;
@@ -509,6 +528,8 @@ export class BackroomsEngine {
           ? 1.35
           : 2;
     const effectiveDpr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, maxDpr);
+    this.targetPixelRatio = effectiveDpr;
+    this.currentEffectiveDpr = effectiveDpr;
     this.renderer.setPixelRatio(effectiveDpr);
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
@@ -873,8 +894,145 @@ export class BackroomsEngine {
       this.handleContextRestoredBound
     );
 
+    this.multiplayer = new MultiplayerManager();
+    this.setupMultiplayerListeners();
+
     this.emitHud();
     this.tick();
+  }
+
+  private setupMultiplayerListeners(): void {
+    this.multiplayer.onMemberChange = () => {
+      this.emitHud();
+    };
+
+    this.multiplayer.onGameStart = () => {
+      if (this.phase === 'menu' || this.phase === 'starting') {
+        this.coopLobbyOpen = false;
+        this.startNewGame();
+      }
+    };
+
+    this.multiplayer.onRemoteThrow = (kind, x, y, z, vx, vy, vz) => {
+      this.launchRemoteProjectile(kind, x, y, z, vx, vy, vz);
+    };
+
+    this.multiplayer.onRemoteFlare = (x, z) => {
+      this.spawnLitFlare(x, z);
+    };
+
+    this.multiplayer.onRemoteGenerator = (index) => {
+      this.lightGeneratorRemote(index);
+    };
+
+    this.multiplayer.onRemoteDoor = (doorIndex, isOpen) => {
+      this.toggleDoorRemote(doorIndex, isOpen);
+    };
+
+    this.multiplayer.onRemoteDowned = (name) => {
+      this.audio.playDownedScream();
+      this.setPrompt(I18N[this.language].coop.downedAlert(name), 4.0);
+    };
+
+    this.multiplayer.onRemoteRevived = (name) => {
+      this.audio.playReviveSuccess();
+      this.setPrompt(`${name} ${I18N[this.language].coop.revivedNotice}`, 3.5);
+    };
+
+    this.multiplayer.onLocalRevived = () => {
+      this.isDowned = false;
+      this.downedTimer = 0;
+      this.audio.playReviveSuccess();
+      this.setPrompt(I18N[this.language].coop.revivedNotice, 4.0);
+      this.emitHud();
+    };
+
+    this.multiplayer.onHostMonsterSync = (data) => {
+      this.applyHostMonsterSync(data);
+    };
+  }
+
+  private launchRemoteProjectile(
+    kind: 'bottle' | 'eraser',
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number
+  ): void {
+    const mesh = this.itemBuilder.createThrowableMesh(kind);
+    const startPos = new THREE.Vector3(x, y, z);
+    mesh.position.copy(startPos);
+    this.mazeGroup.add(mesh);
+    const vel = new THREE.Vector3(vx, vy, vz);
+    this.thrownProjectiles.push({
+      kind,
+      mesh,
+      pos: startPos,
+      vel,
+      bounced: false,
+    });
+  }
+
+  private lightGeneratorRemote(index: number): void {
+    const gen = this.generatorRigs.find((g) => g.index === index);
+    if (!gen || gen.lit) return;
+    gen.lit = true;
+    gen.statusBulbMat.color.setHex(0x22c55e);
+    gen.statusBulbMat.emissive.setHex(0x4ade80);
+    gen.light.color.setHex(0x4ade80);
+    gen.light.intensity = 2.6;
+    if (this.mazeData.generators[gen.index - 1]) {
+      this.mazeData.generators[gen.index - 1].lit = true;
+    }
+    if (this.mainGateRig?.generatorLeds[gen.index - 1]) {
+      this.mainGateRig.generatorLeds[gen.index - 1].material = this.mainGateRig.ledUnlockedMat;
+    }
+    this.keysCollected = Math.min(TOTAL_GENERATORS, this.keysCollected + 1);
+    this.audio.playGeneratorStart(gen.x, 1.2, gen.z);
+    this.spawnBoneSawSparks(gen.x, 1.15, gen.z, 12);
+    this.syncGateUnlockVisuals();
+    this.redrawPaperMap();
+    this.emitHud();
+  }
+
+  private toggleDoorRemote(doorIndex: number, isOpen: boolean): void {
+    const door = this.doors[doorIndex];
+    if (!door) return;
+    door.isOpen = isOpen;
+    door.targetAngle = isOpen ? 1.52 : 0;
+    this.audio.playDoorCreak(door.x, 1.35, door.z, isOpen, false);
+    this.emitHud();
+  }
+
+  private applyHostMonsterSync(data: any): void {
+    if (!data || this.multiplayer.getRole() !== 'client') return;
+    if (data.eel && this.eelRig) {
+      this.eelRig.root.position.set(data.eel.x, data.eel.y, data.eel.z);
+      this.eelYaw = data.eel.yaw;
+      this.eelState = data.eel.state;
+    }
+    if (data.nurse && this.nurseRig) {
+      this.nurseRig.root.position.set(data.nurse.x, data.nurse.y, data.nurse.z);
+      this.nurseYaw = data.nurse.yaw;
+      this.nurseState = data.nurse.state;
+    }
+    if (data.shark && this.sharkRig) {
+      this.sharkRig.root.position.set(data.shark.x, data.shark.y, data.shark.z);
+      this.sharkYaw = data.shark.yaw;
+      this.sharkState = data.shark.state;
+    }
+  }
+
+  private downPlayer(): void {
+    if (this.isDowned) return;
+    this.isDowned = true;
+    this.downedTimer = 25.0;
+    this.audio.playDownedScream();
+    this.multiplayer.notifyPlayerDowned();
+    this.setPrompt(I18N[this.language].coop.youAreDowned, 4.0);
+    this.emitHud();
   }
 
   private createSafeRenderer(): THREE.WebGLRenderer {
@@ -1080,7 +1238,7 @@ export class BackroomsEngine {
     }
 
     // Shared Floor / Ceiling / Wall / Fence Materials
-    const indoorFloorMat = new THREE.MeshPhysicalMaterial({
+    this.indoorFloorMat = new THREE.MeshPhysicalMaterial({
       map: this.textures.floorMap,
       normalMap: this.textures.floorNormal,
       normalScale: new THREE.Vector2(0.95, 0.95),
@@ -1089,9 +1247,11 @@ export class BackroomsEngine {
       aoMap: this.textures.floorAo,
       aoMapIntensity: 0.85,
       metalness: 0.08,
-      clearcoat: 0.8,
-      clearcoatRoughness: 0.15,
+      clearcoat: this.rayTracing ? 1.0 : 0.8,
+      clearcoatRoughness: this.rayTracing ? 0.05 : 0.15,
+      reflectivity: this.rayTracing ? 0.95 : 0.5,
     });
+    const indoorFloorMat = this.indoorFloorMat;
     const asphaltMat = new THREE.MeshStandardMaterial({
       map: this.textures.asphaltMap,
       normalMap: this.textures.asphaltNormal,
@@ -1289,17 +1449,19 @@ export class BackroomsEngine {
 
     // 3b. Flooded Culvert & Morgue Tunnel Ankle-Deep Dark Reflective Water Plane
     if (this.mazeData.floodedRects.length > 0) {
-      const culvertWaterMat = new THREE.MeshPhysicalMaterial({
+      this.culvertWaterMat = new THREE.MeshPhysicalMaterial({
         color: 0x050c12,
         normalMap: this.textures.culvertWaterNormal,
         normalScale: new THREE.Vector2(0.75, 0.75),
-        roughness: 0.08,
-        metalness: 0.25,
+        roughness: this.rayTracing ? 0.02 : 0.08,
+        metalness: this.rayTracing ? 0.45 : 0.25,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.06,
+        clearcoatRoughness: this.rayTracing ? 0.02 : 0.06,
+        reflectivity: this.rayTracing ? 1.0 : 0.5,
         transparent: true,
         opacity: 0.84,
       });
+      const culvertWaterMat = this.culvertWaterMat;
 
       for (const rect of this.mazeData.floodedRects) {
         for (let cz = 0; cz < CHUNK_COUNT; cz++) {
@@ -1654,6 +1816,11 @@ export class BackroomsEngine {
     this.collectedItemIds.clear();
     this.throwablesQueue = [];
     this.inventoryOpen = false;
+    this.isDowned = false;
+    this.downedTimer = 0;
+    this.reviveProgress = 0;
+    this.isReviving = false;
+    this.isHoldingRevive = false;
     this.monsterGrazeCooldown = 0;
     this.audio.setInventoryMuffled(false);
     this.mapOpen = false;
@@ -2245,6 +2412,7 @@ export class BackroomsEngine {
       this.alertEelToSound(gen.x, gen.z, 46);
       this.alertNurseToSound(gen.x, gen.z, 40, true);
 
+      this.multiplayer.notifyGeneratorLit(gen.index);
       this.syncGateUnlockVisuals();
       this.redrawPaperMap();
       this.sanity = Math.min(100, this.sanity + 16);
@@ -2289,6 +2457,10 @@ export class BackroomsEngine {
       if (isSlam) {
         this.alertNurseToSound(door.x, door.z, 24, true);
         this.alertEelToSound(door.x, door.z, 20);
+      }
+      const doorIdx = this.doors.indexOf(door);
+      if (doorIdx !== -1) {
+        this.multiplayer.notifyDoorToggle(doorIdx, door.isOpen);
       }
       this.interactPrompt = door.isOpen ? tPrompts.closeDoorPrompt : tPrompts.openDoorPrompt;
       this.emitHud();
@@ -2463,9 +2635,14 @@ export class BackroomsEngine {
       vel,
       bounced: false,
     });
+
+    if (kind === 'bottle' || kind === 'eraser') {
+      this.multiplayer.notifyThrow(kind, startPos.x, startPos.y, startPos.z, vel.x, vel.y, vel.z);
+    }
   }
 
   private spawnLitFlare(x: number, z: number): void {
+    this.multiplayer.notifyFlare(x, z);
     const grp = new THREE.Group();
     grp.position.set(x, 0.04, z);
     const stick = this.itemBuilder.createThrowableMesh('flare');
@@ -2584,21 +2761,15 @@ export class BackroomsEngine {
   }
 
   public startNewGame(): void {
-    this.audio.unlock();
-    this.audio.playUiSelect(true);
+    try {
+      this.audio.unlock();
+      this.audio.playUiSelect(true);
+    } catch {}
     this.clearSavedProgress();
     this.touchMoveX = 0;
     this.touchMoveY = 0;
     this.touchSprinting = false;
     this.touchLeanDir = 0;
-
-    if (this.phase === 'menu') {
-      this.phase = 'starting';
-      this.transitionTimer = 0;
-      this.transitionFade = 0;
-      this.emitHud();
-      return;
-    }
 
     this.beginGameplayImmediate();
   }
@@ -2744,6 +2915,95 @@ export class BackroomsEngine {
       this.postProcessor.setQualityMode(this.graphicsQuality, width, height, pr);
     }
     this.emitHud();
+  }
+
+  public getRayTracing(): boolean {
+    return this.rayTracing;
+  }
+
+  public toggleRayTracing(): void {
+    this.setRayTracing(!this.rayTracing);
+  }
+
+  public setRayTracing(enabled: boolean): void {
+    this.rayTracing = enabled;
+    if (this.flashlight && !this.isSoftwareGl) {
+      const flashSize = enabled
+        ? 4096
+        : this.graphicsQuality === 'ultra'
+          ? 2048
+          : this.graphicsQuality === 'balanced'
+            ? 1024
+            : 512;
+      if (this.flashlight.shadow.mapSize.width !== flashSize && this.flashlight.shadow.map) {
+        this.flashlight.shadow.map.dispose();
+        this.flashlight.shadow.map = null;
+      }
+      this.flashlight.shadow.mapSize.set(flashSize, flashSize);
+    }
+    if (this.indoorFloorMat) {
+      this.indoorFloorMat.clearcoat = enabled ? 1.0 : 0.8;
+      this.indoorFloorMat.clearcoatRoughness = enabled ? 0.05 : 0.15;
+      this.indoorFloorMat.reflectivity = enabled ? 0.95 : 0.5;
+    }
+    if (this.culvertWaterMat) {
+      this.culvertWaterMat.roughness = enabled ? 0.02 : 0.08;
+      this.culvertWaterMat.metalness = enabled ? 0.45 : 0.25;
+      this.culvertWaterMat.clearcoatRoughness = enabled ? 0.02 : 0.06;
+      this.culvertWaterMat.reflectivity = enabled ? 1.0 : 0.5;
+    }
+    if (this.postProcessor) {
+      this.postProcessor.setRayTracing(enabled);
+    }
+    this.emitHud();
+  }
+
+  public openCoopLobby(): void {
+    this.coopLobbyOpen = true;
+    this.audio.playUiSelect(false);
+    this.emitHud();
+  }
+
+  public closeCoopLobby(): void {
+    this.coopLobbyOpen = false;
+    this.multiplayer.leaveRoom();
+    this.audio.playUiSelect(false);
+    this.emitHud();
+  }
+
+  public async hostCoopRoom(playerName: string): Promise<string> {
+    this.audio.playUiSelect(true);
+    const code = await this.multiplayer.hostRoom(playerName);
+    this.emitHud();
+    return code;
+  }
+
+  public async joinCoopRoom(code: string, playerName: string): Promise<boolean> {
+    this.audio.playUiSelect(true);
+    const success = await this.multiplayer.joinRoom(code, playerName);
+    this.emitHud();
+    return success;
+  }
+
+  public leaveCoopRoom(): void {
+    this.multiplayer.leaveRoom();
+    this.emitHud();
+  }
+
+  public launchCoopGame(): void {
+    this.multiplayer.launchGame();
+    this.coopLobbyOpen = false;
+    this.startNewGame();
+  }
+
+  public async toggleCoopVoiceChat(): Promise<boolean> {
+    const active = await this.multiplayer.toggleVoiceChat(this.audio);
+    this.emitHud();
+    return active;
+  }
+
+  public setHoldingRevive(holding: boolean): void {
+    this.isHoldingRevive = holding;
   }
 
   private applyDifficultyAtmosphere(immediate = false): void {
@@ -3038,6 +3298,7 @@ export class BackroomsEngine {
     const rawMag = Math.hypot(moveX, moveZ);
     const moving = rawMag > 0.08;
     const wantsSprint =
+      !this.isDowned &&
       (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprinting) &&
       moving &&
       !this.crouching;
@@ -3056,12 +3317,21 @@ export class BackroomsEngine {
       }
     }
 
+    if (this.isDowned) {
+      this.downedTimer = Math.max(0, this.downedTimer - delta);
+      if (this.downedTimer <= 0 && this.phase === 'playing') {
+        this.triggerJumpscare('nurse');
+      }
+    }
+
     const analogScale = isSprinting ? 1 : Math.min(1, rawMag);
-    const baseSpeed = this.crouching
-      ? CROUCH_SPEED
-      : isSprinting
-        ? SPRINT_SPEED
-        : WALK_SPEED;
+    const baseSpeed = this.isDowned
+      ? 0.75
+      : this.crouching
+        ? CROUCH_SPEED
+        : isSprinting
+          ? SPRINT_SPEED
+          : WALK_SPEED;
     const targetSpeed = baseSpeed * analogScale;
 
     this.camera.getWorldDirection(_forward);
@@ -3101,12 +3371,46 @@ export class BackroomsEngine {
       this.playerPos.z = resolved.z;
     }
 
-    // Smooth crouch camera height
-    const targetEye = this.crouching ? CROUCH_EYE_HEIGHT : STAND_EYE_HEIGHT;
+    // Teammate Reviving Proximity Check in Co-op
+    if (!this.isDowned && this.multiplayer.getRole() !== 'none') {
+      const nearestDowned = this.multiplayer.getNearestDownedTeammate(
+        this.playerPos.x,
+        this.playerPos.z,
+        2.4
+      );
+      if (nearestDowned) {
+        this.interactPrompt = I18N[this.language].prompts.reviveTeammatePrompt;
+        if (this.keys.has('KeyE') || this.isHoldingRevive) {
+          this.isReviving = true;
+          this.reviveProgress += delta / 3.0;
+          this.audio.playReviveProgress(this.reviveProgress);
+          if (this.reviveProgress >= 1.0) {
+            this.audio.playReviveSuccess();
+            this.multiplayer.notifyPlayerRevived(nearestDowned.id);
+            this.reviveProgress = 0;
+            this.isReviving = false;
+          }
+        } else {
+          this.isReviving = false;
+          this.reviveProgress = Math.max(0, this.reviveProgress - delta * 1.5);
+        }
+      } else if (
+        !this.interactTarget &&
+        !this.interactGenerator &&
+        !this.interactDoor &&
+        !this.interactGate
+      ) {
+        this.isReviving = false;
+        this.reviveProgress = 0;
+      }
+    }
+
+    // Smooth crouch or prone camera height
+    const targetEye = this.isDowned ? 0.45 : this.crouching ? CROUCH_EYE_HEIGHT : STAND_EYE_HEIGHT;
     this.currentEyeHeight = THREE.MathUtils.damp(this.currentEyeHeight, targetEye, 11, delta);
 
     // Peek / Lean
-    const targetLean = this.getActiveLeanDirection();
+    const targetLean = this.isDowned ? 0 : this.getActiveLeanDirection();
     this.leanFactor = THREE.MathUtils.damp(this.leanFactor, targetLean, 10, delta);
     const desiredLeanX = this.playerPos.x + _right.x * (this.leanFactor * 0.44);
     const desiredLeanZ = this.playerPos.z + _right.z * (this.leanFactor * 0.44);
@@ -5142,6 +5446,16 @@ export class BackroomsEngine {
       sensitivity: this.sensitivity,
       isTouchDevice: this.isTouchDevice,
       touchControlsActive: this.isTouchControlsActive(),
+      rayTracing: this.rayTracing,
+      coopLobbyOpen: this.coopLobbyOpen,
+      isMultiplayer: this.multiplayer.getRole() !== 'none',
+      roomCode: this.multiplayer.getRoomCode(),
+      coopMembers: this.multiplayer.getMembers(),
+      isDowned: this.isDowned,
+      downedTimer: this.downedTimer,
+      reviveProgress: this.reviveProgress,
+      isReviving: this.isReviving,
+      proximityVoiceActive: this.multiplayer.isVoiceChatActive(),
     });
   }
 
@@ -5613,27 +5927,7 @@ export class BackroomsEngine {
       }
     }
 
-    if (this.postProcessor && !this.isSoftwareGl && this.graphicsQuality !== 'performance') {
-      try {
-        const sanityStress = Math.max(0, 1 - this.sanity / 100);
-        const phantomHit = this.phantomFlickerTimer > 0 ? 1 : 0;
-        this.postProcessor.update(this.totalRuntime, {
-          grain: 0.042 + sanityStress * 0.075 + postDistortion * 0.055 + phantomHit * 0.08,
-          chromatic: 0.0024 + postDistortion * 0.0095 + phantomHit * 0.009,
-          vignette: 0.62 + postPanic * 0.34,
-          edgeBlur: Math.min(1, postPanic * 0.85 + phantomHit * 0.45),
-          lensGlare: this.flashlightOn ? 0.56 : 0.42,
-          dangerPulse,
-        });
-        this.postProcessor.render();
-      } catch {
-        this.postProcessor.dispose();
-        this.postProcessor = null;
-        this.renderer.render(this.scene, this.camera);
-      }
-    } else {
-      this.renderer.render(this.scene, this.camera);
-    }
+    this.renderer.render(this.scene, this.camera);
 
     if (this.isSoftwareGl) {
       this.afterDraw(this.tick);

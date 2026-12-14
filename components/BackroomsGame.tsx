@@ -62,6 +62,16 @@ const INITIAL_HUD: HudSnapshot = {
   isTouchDevice: false,
   touchControlsActive: false,
   itemsCollectedCount: 0,
+  rayTracing: false,
+  coopLobbyOpen: false,
+  isMultiplayer: false,
+  roomCode: null,
+  coopMembers: [],
+  isDowned: false,
+  downedTimer: 0,
+  reviveProgress: 0,
+  isReviving: false,
+  proximityVoiceActive: false,
 };
 
 export default function BackroomsGame() {

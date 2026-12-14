@@ -257,6 +257,18 @@ export class CinemaPostProcessor {
     this.resize(width, height, pixelRatio, fast);
   }
 
+  public setRayTracing(enabled: boolean): void {
+    if (enabled) {
+      this.bloomPass.strength = 0.54;
+      this.bloomPass.radius = 0.72;
+      this.cinemaPass.uniforms.uLensGlare.value = 0.75;
+    } else {
+      this.bloomPass.strength = 0.38;
+      this.bloomPass.radius = 0.6;
+      this.cinemaPass.uniforms.uLensGlare.value = 0.55;
+    }
+  }
+
   public resize(width: number, height: number, pixelRatio: number, isMobile: boolean): void {
     this.composer.setPixelRatio(pixelRatio);
     this.composer.setSize(width, height);
