@@ -4,6 +4,7 @@ import {
   Backpack,
   ChevronLeft,
   ChevronRight,
+  ChevronsDown,
   Flame,
   Flashlight,
   Hand,
@@ -232,7 +233,7 @@ export default function MobileControls({
 
   return (
     <div
-      className="fixed inset-0 z-[15] pointer-events-none select-none"
+      className="fixed inset-0 z-30 pointer-events-none select-none"
       style={{ touchAction: 'none' }}
     >
       {/* Right Half Touch-Drag Look Surface */}
@@ -263,7 +264,7 @@ export default function MobileControls({
             e.stopPropagation();
             onInteract();
           }}
-          className="pointer-events-auto fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 min-w-[68px] min-h-[68px] rounded-full bg-[rgba(9,16,22,0.55)] border border-[#d8f3ff]/45 text-[#e8f6f9] flex items-center justify-center cursor-pointer"
+          className="pointer-events-auto z-50 fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 min-w-[68px] min-h-[68px] rounded-full bg-[rgba(9,16,22,0.55)] border border-[#d8f3ff]/45 text-[#e8f6f9] flex items-center justify-center cursor-pointer"
           style={{ touchAction: 'manipulation' }}
           aria-label={`Pick up ${interactPrompt}`}
         >
@@ -282,7 +283,7 @@ export default function MobileControls({
           e.stopPropagation();
           onOpenInventory();
         }}
-        className="pointer-events-auto fixed top-3 right-[116px] sm:top-5 sm:right-[128px] min-w-[44px] min-h-[44px] w-11 h-11 flex items-center justify-center bg-[#090d0c]/55 border border-[#d8f3ff]/25 active:bg-[#d8f3ff]/20 text-[#d8f3ff]/80 cursor-pointer"
+        className="pointer-events-auto z-50 fixed top-3 right-[116px] sm:top-5 sm:right-[128px] min-w-[44px] min-h-[44px] w-11 h-11 flex items-center justify-center bg-[#090d0c]/55 border border-[#d8f3ff]/25 active:bg-[#d8f3ff]/20 text-[#d8f3ff]/80 cursor-pointer"
         style={{ touchAction: 'manipulation' }}
         aria-label={t.bag}
       >
@@ -417,7 +418,7 @@ export default function MobileControls({
           e.stopPropagation();
           onToggleMap();
         }}
-        className={`pointer-events-auto fixed top-3 right-[64px] sm:top-5 sm:right-[72px] min-w-[44px] min-h-[44px] w-11 h-11 flex items-center justify-center border transition-colors cursor-pointer ${
+        className={`pointer-events-auto z-50 fixed top-3 right-[64px] sm:top-5 sm:right-[72px] min-w-[44px] min-h-[44px] w-11 h-11 flex items-center justify-center border transition-colors cursor-pointer ${
           mapOpen
             ? 'bg-amber-400/25 border-amber-300/75 text-amber-100'
             : 'bg-[#090d0c]/55 border-[#d8f3ff]/25 active:bg-[#d8f3ff]/20 text-[#d8f3ff]/80'
@@ -433,11 +434,14 @@ export default function MobileControls({
       <button
         type="button"
         onTouchStart={(e) => e.stopPropagation()}
+        onTouchMove={(e) => e.stopPropagation()}
+        onTouchEnd={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => {
           e.stopPropagation();
           onPause();
         }}
-        className="pointer-events-auto fixed top-3 right-3 sm:top-5 sm:right-5 min-w-[44px] min-h-[44px] w-11 h-11 flex items-center justify-center bg-[#090d0c]/55 border border-[#d8f3ff]/25 active:bg-[#d8f3ff]/20 text-[#d8f3ff]/80 cursor-pointer"
+        className="pointer-events-auto z-50 fixed top-3 right-3 sm:top-5 sm:right-5 min-w-[44px] min-h-[44px] w-11 h-11 flex items-center justify-center bg-[#090d0c]/55 border border-[#d8f3ff]/25 active:bg-[#d8f3ff]/20 text-[#d8f3ff]/80 cursor-pointer"
         style={{ touchAction: 'manipulation' }}
         aria-label="Pause game"
       >
@@ -446,7 +450,7 @@ export default function MobileControls({
 
       {/* Bottom-Right Secondary Action Buttons: Flare, Throw (if available) & Flashlight */}
       {(flaresCount > 0 || throwablesCount > 0 || hasFlashlight) && (
-        <div className="fixed bottom-[24px] right-[92px] flex items-center gap-2.5 pointer-events-none">
+        <div className="z-50 fixed bottom-[24px] right-[92px] flex items-center gap-2.5 pointer-events-none">
           {flaresCount > 0 && (
             <button
               type="button"
@@ -549,33 +553,19 @@ export default function MobileControls({
           if (performance.now() - lastCrouchTouchRef.current < 500) return;
           onToggleCrouch();
         }}
-        className={`pointer-events-auto fixed bottom-[24px] right-[24px] w-14 h-14 min-w-[56px] min-h-[56px] rounded-full flex items-center justify-center border transition-opacity duration-150 cursor-pointer ${
+        className={`pointer-events-auto z-50 fixed bottom-[24px] right-[24px] w-14 h-14 min-w-[56px] min-h-[56px] rounded-full flex items-center justify-center border transition-opacity duration-150 cursor-pointer ${
           crouching
             ? 'bg-emerald-950/80 border-emerald-300/80 text-emerald-100'
             : 'bg-[#070b0d]/80 border-[#d8f3ff]/45 text-[#e8f6f9]'
         }`}
         style={{
-          opacity: crouching ? 0.65 : 0.25,
+          opacity: crouching ? 0.9 : 0.55,
           touchAction: 'manipulation',
         }}
         aria-label={crouching ? t.hide : t.crouch}
         aria-pressed={crouching}
       >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.9}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="w-6 h-6 pointer-events-none"
-          aria-hidden="true"
-        >
-          <circle cx="13.5" cy="5.5" r="2.1" />
-          <path d="M9.5 13.5 12 8.5l3.5 2.5" />
-          <path d="M9.5 13.5h5.5l-1 5.5" />
-          <path d="M9.5 13.5 7 18.5h3" />
-        </svg>
+        <ChevronsDown className="w-6 h-6 pointer-events-none" aria-hidden="true" />
       </button>
     </div>
   );

@@ -62,16 +62,6 @@ const INITIAL_HUD: HudSnapshot = {
   isTouchDevice: false,
   touchControlsActive: false,
   itemsCollectedCount: 0,
-  rayTracing: false,
-  coopLobbyOpen: false,
-  isMultiplayer: false,
-  roomCode: null,
-  coopMembers: [],
-  isDowned: false,
-  downedTimer: 0,
-  reviveProgress: 0,
-  isReviving: false,
-  proximityVoiceActive: false,
 };
 
 export default function BackroomsGame() {
@@ -82,30 +72,52 @@ export default function BackroomsGame() {
   const [webglError, setWebglError] = useState<string | null>(null);
   const [showIntro, setShowIntro] = useState(true);
   const [orientationLocked, setOrientationLocked] = useState(false);
+  const orientationLockedRef = useRef(false);
+
+  const initEngine = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    const mount = canvasMountRef.current;
+    if (!mount || isInitializedRef.current) return;
+
+    isInitializedRef.current = true;
+    setWebglError(null);
+    try {
+      const engine = new BackroomsEngine(
+        mount,
+        (snapshot) => setHud(snapshot),
+        (errMsg) => setWebglError(errMsg)
+      );
+      engineRef.current = engine;
+      engine.setOrientationPaused(orientationLockedRef.current);
+    } catch (err) {
+      isInitializedRef.current = false;
+      engineRef.current = null;
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'WebGL is unavailable on this browser or device.';
+      queueMicrotask(() => setWebglError(msg));
+    }
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
     const evaluateOrientation = () => {
-      const hasTouch =
-        'ontouchstart' in window ||
-        navigator.maxTouchPoints > 0 ||
-        Boolean(window.matchMedia?.('(pointer: coarse)').matches);
       const isMobileOrTabletUa =
         /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
       const isCoarsePointer = Boolean(window.matchMedia?.('(pointer: coarse)').matches);
-      const isMobileOrTablet =
-        isMobileOrTabletUa ||
-        isCoarsePointer ||
-        (hasTouch && Math.max(window.innerWidth, window.innerHeight) <= 1366);
+      const isMobileOrTablet = isMobileOrTabletUa || isCoarsePointer;
 
       const orientationType = window.screen?.orientation?.type ?? '';
       const isPortrait =
         window.innerHeight > window.innerWidth ||
         (orientationType.startsWith('portrait') && window.innerHeight >= window.innerWidth);
 
-      setOrientationLocked(isMobileOrTablet && isPortrait);
+      const locked = isMobileOrTablet && isPortrait;
+      orientationLockedRef.current = locked;
+      setOrientationLocked(locked);
     };
 
     evaluateOrientation();
@@ -125,34 +137,15 @@ export default function BackroomsGame() {
   }, [orientationLocked]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const mount = canvasMountRef.current;
-    if (!mount || isInitializedRef.current) return;
-
-    isInitializedRef.current = true;
-    let engine: BackroomsEngine | null = null;
-    try {
-      engine = new BackroomsEngine(
-        mount,
-        (snapshot) => setHud(snapshot),
-        (errMsg) => setWebglError(errMsg)
-      );
-      engineRef.current = engine;
-    } catch (err) {
-      isInitializedRef.current = false;
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'WebGL is unavailable on this browser or device.';
-      queueMicrotask(() => setWebglError(msg));
-    }
+    initEngine();
 
     return () => {
       isInitializedRef.current = false;
+      const currentEngine = engineRef.current;
       engineRef.current = null;
-      engine?.dispose(true);
+      currentEngine?.dispose(false);
     };
-  }, []);
+  }, [initEngine]);
 
   const handleCanvasClick = useCallback(() => {
     if (
@@ -228,16 +221,37 @@ export default function BackroomsGame() {
     setShowIntro(false);
   }, []);
 
+  const handleStartNewGame = useCallback(() => {
+    if (!engineRef.current) {
+      initEngine();
+    }
+    engineRef.current?.startNewGame();
+  }, [initEngine]);
+
+  const handleContinueSavedGame = useCallback(() => {
+    if (!engineRef.current) {
+      initEngine();
+    }
+    engineRef.current?.continueSavedGame();
+  }, [initEngine]);
+
   if (webglError) {
     return (
-      <main className="w-screen h-screen bg-[#090d0c] text-[#d8f3ff] flex items-center justify-center p-6">
-        <div className="max-w-md border border-red-500/35 bg-[#0e1513] p-6 space-y-3">
+      <main className="w-screen h-[100dvh] bg-[#090d0c] text-[#d8f3ff] flex items-center justify-center p-6">
+        <div className="max-w-md border border-red-500/35 bg-[#0e1513] p-6 space-y-4">
           <div className="flex items-center gap-2 font-mono text-xs text-red-400">
             <AlertTriangle className="w-4 h-4" aria-hidden="true" />
             <span>KHỞI TẠO ĐỒ HỌA THẤT BẠI</span>
           </div>
           <h1 className="font-display text-2xl font-bold">Không hỗ trợ WebGL</h1>
           <p className="text-sm text-[#d8f3ff]/75">{webglError}</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="min-h-[44px] px-4 py-2 bg-red-600 hover:bg-red-500 text-white font-mono text-xs font-semibold tracking-[0.14em] uppercase cursor-pointer"
+          >
+            TẢI LẠI TRANG
+          </button>
         </div>
       </main>
     );
@@ -295,10 +309,10 @@ export default function BackroomsGame() {
 
       <GameOverlays
         hud={hud}
-        onStart={() => engineRef.current?.startNewGame()}
-        onContinue={() => engineRef.current?.continueSavedGame()}
+        onStart={handleStartNewGame}
+        onContinue={handleContinueSavedGame}
         onResume={() => engineRef.current?.resumeGame()}
-        onRestart={() => engineRef.current?.startNewGame()}
+        onRestart={handleStartNewGame}
         onReturnMenu={() => engineRef.current?.returnToMenu()}
         onToggleMute={() => engineRef.current?.toggleMute()}
         onToggleLanguage={() => engineRef.current?.toggleLanguage()}

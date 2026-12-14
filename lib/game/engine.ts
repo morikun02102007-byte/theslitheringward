@@ -48,7 +48,6 @@ import {
   worldToGrid,
 } from './maze';
 import { I18N } from './i18n';
-import { CinemaPostProcessor } from './postprocessing';
 import {
   AmbulanceHideZone,
   buildHospitalDoors,
@@ -87,7 +86,6 @@ import {
   WorldPoint,
   ZoneId,
 } from './types';
-import { MultiplayerManager } from './multiplayer';
 
 const TOTAL_KEYS = 3;
 const TOTAL_GENERATORS = 3;
@@ -170,7 +168,6 @@ export class BackroomsEngine {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private controls: PointerLockControls;
-  private postProcessor: CinemaPostProcessor | null = null;
   private textures: ProceduralTextureSet;
   private audio: BackroomsAudio;
   private isSoftwareGl: boolean;
@@ -253,23 +250,18 @@ export class BackroomsEngine {
   private language: Language = 'vi';
   private difficulty: DifficultyMode = 'normal';
   private graphicsQuality: GraphicsQuality = 'ultra';
-  private rayTracing = false;
   private targetPixelRatio = 1.0;
   private currentEffectiveDpr = 1.0;
   private frameTimes: number[] = [];
   private dprCheckTimer = 0;
   private indoorFloorMat: THREE.MeshPhysicalMaterial | null = null;
   private culvertWaterMat: THREE.MeshPhysicalMaterial | null = null;
-
-  // 2-4 Player Online Co-op Multiplayer
-  private multiplayer: MultiplayerManager;
-  private coopLobbyOpen = false;
-  private isDowned = false;
-  private downedTimer = 0;
-  private reviveProgress = 0;
-  private isReviving = false;
-  private isHoldingRevive = false;
-  private hostMonsterBroadcastTimer = 0;
+  private hasFreshLevelReady = false;
+  private wasPointerLocked = false;
+  private mouseDragLooking = false;
+  private mouseDragLastX = 0;
+  private mouseDragLastY = 0;
+  private mouseDragMoved = 0;
 
   private transitionTimer = 0;
   private transitionFade = 0;
@@ -463,8 +455,11 @@ export class BackroomsEngine {
   private handleKeyDownBound: (e: KeyboardEvent) => void;
   private handleKeyUpBound: (e: KeyboardEvent) => void;
   private handleMouseDownBound: (e: MouseEvent) => void;
+  private handleMouseMoveBound: (e: MouseEvent) => void;
+  private handleMouseUpBound: (e: MouseEvent) => void;
   private handleContextMenuBound: (e: MouseEvent) => void;
   private handlePointerLockChangeBound: () => void;
+  private handlePointerLockErrorBound: () => void;
   private handleContextLostBound: (e: Event) => void;
   private handleContextRestoredBound: () => void;
 
@@ -479,20 +474,26 @@ export class BackroomsEngine {
     this.audio = new BackroomsAudio();
 
     if (typeof window !== 'undefined') {
-      const saved = window.localStorage.getItem(BEST_TIME_KEY);
-      if (saved) {
-        const parsed = Number(saved);
-        if (Number.isFinite(parsed) && parsed > 0) {
-          this.bestTimeSeconds = parsed;
+      try {
+        const saved = window.localStorage.getItem(BEST_TIME_KEY);
+        if (saved) {
+          const parsed = Number(saved);
+          if (Number.isFinite(parsed) && parsed > 0) {
+            this.bestTimeSeconds = parsed;
+          }
         }
+      } catch {
+        // Ignore storage SecurityError in private browsing or strict privacy environments
       }
     }
 
     if (typeof window !== 'undefined') {
+      const isCoarse = Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+      const isMobileUa =
+        /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
       this.isTouchDevice =
-        'ontouchstart' in window ||
-        navigator.maxTouchPoints > 0 ||
-        Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+        isMobileUa || isCoarse || ('ontouchstart' in window && window.innerWidth < 1024);
     }
 
     // 1. Safe WebGLRenderer Creation with Graceful Fallback
@@ -512,35 +513,33 @@ export class BackroomsEngine {
       }
     })();
 
-    this.graphicsQuality = this.isSoftwareGl
-      ? 'performance'
-      : this.isTouchDevice
-        ? 'balanced'
+    const isMobileGpu = this.isMobileGpuMode();
+    this.graphicsQuality =
+      this.isSoftwareGl || isMobileGpu
+        ? 'performance'
         : 'ultra';
 
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
-    const maxDpr =
-      this.graphicsQuality === 'performance'
-        ? 1
-        : this.graphicsQuality === 'balanced'
-          ? 1.35
-          : 2;
-    const effectiveDpr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, maxDpr);
+    const maxDpr = this.graphicsQuality === 'performance' ? 1 : 2;
+    const effectiveDpr =
+      isMobileGpu || this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, maxDpr);
     this.targetPixelRatio = effectiveDpr;
     this.currentEffectiveDpr = effectiveDpr;
     this.renderer.setPixelRatio(effectiveDpr);
-    const width = container.clientWidth || window.innerWidth;
-    const height = container.clientHeight || window.innerHeight;
+    const width = Math.max(1, container.clientWidth || window.innerWidth || 1280);
+    const height = Math.max(1, container.clientHeight || window.innerHeight || 720);
     this.renderer.setSize(width, height);
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.graphicsQuality !== 'performance';
+    this.renderer.shadowMap.enabled =
+      !isMobileGpu && !this.isSoftwareGl && this.graphicsQuality !== 'performance';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
     this.renderer.domElement.style.touchAction = 'none';
 
+    container.replaceChildren();
     container.appendChild(this.renderer.domElement);
 
     // 3. Twilight-Dark Hospital Scene, Exponential Fog & Custom Dark-Hospital PMREM Reflections
@@ -567,25 +566,7 @@ export class BackroomsEngine {
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.textures = createProceduralTextures(maxAniso);
 
-    // 6. Theatrical Post-Processing Pipeline (GPU only, falls back safely to direct render)
-    if (!this.isSoftwareGl) {
-      try {
-        this.postProcessor = new CinemaPostProcessor(
-          this.renderer,
-          this.scene,
-          this.camera,
-          this.textures.lensDirtMap,
-          width,
-          height,
-          this.graphicsQuality !== 'ultra'
-        );
-        this.postProcessor.setQualityMode(this.graphicsQuality, width, height, effectiveDpr);
-      } catch {
-        this.postProcessor = null;
-      }
-    }
-
-    // 7. Balanced Twilight-Blue Moonlight & High-Precision Flashlight Shadows (2048 Desktop / 1024 Mobile)
+    // 6. Balanced Twilight-Blue Moonlight & Flashlight (Shadows disabled on Mobile/Touch for 60 FPS)
     this.ambientLight = new THREE.AmbientLight(0x0d141f, 0.14);
     this.scene.add(this.ambientLight);
 
@@ -593,8 +574,9 @@ export class BackroomsEngine {
     this.scene.add(this.hemiLight);
 
     this.flashlight = new THREE.SpotLight(0xffebd0, 0, 22, Math.PI / 5, 0.65, 1.55);
-    this.flashlight.castShadow = !this.isSoftwareGl;
-    const flashShadowSize = this.isTouchDevice ? 1024 : 2048;
+    this.flashlight.castShadow =
+      !isMobileGpu && !this.isSoftwareGl && this.graphicsQuality !== 'performance';
+    const flashShadowSize = isMobileGpu ? 512 : 2048;
     this.flashlight.shadow.mapSize.width = flashShadowSize;
     this.flashlight.shadow.mapSize.height = flashShadowSize;
     this.flashlight.shadow.camera.near = 0.22;
@@ -761,14 +743,14 @@ export class BackroomsEngine {
     this.moonlightSpillLight = new THREE.PointLight(0x4b7fc2, 0.95, 7.5, 1.8);
     this.scene.add(this.moonlightSpillLight);
 
-    // Selective 20% Pool of sputtering cold corridor lights (1024 shadow maps + bias -0.0005)
-    const poolCount = this.isTouchDevice ? 3 : 5;
-    const shadowCasters = this.isTouchDevice ? 1 : 2;
+    // Selective pool of sputtering cold corridor lights (no shadow casting on mobile/touch)
+    const poolCount = isMobileGpu ? 3 : 5;
+    const shadowCasters = isMobileGpu || this.isSoftwareGl ? 0 : 2;
     const poolShadowSize = 1024;
     for (let i = 0; i < poolCount; i++) {
       const pLight = new THREE.PointLight(0xd8f3ff, 1.45, 9.8, 1.8);
       pLight.position.set(0, WALL_HEIGHT - 0.36, 0);
-      if (!this.isSoftwareGl && i < shadowCasters) {
+      if (i < shadowCasters) {
         pLight.castShadow = true;
         pLight.shadow.mapSize.width = poolShadowSize;
         pLight.shadow.mapSize.height = poolShadowSize;
@@ -811,24 +793,19 @@ export class BackroomsEngine {
     this.firstPersonHandsRig = createFirstPersonHandsRig(this.textures);
     this.camera.add(this.firstPersonHandsRig.root);
 
-    // 9. Build initial 300m Open Compound
+    // 9. Build initial 300m Open Compound (shaders compile lazily for visible chunks)
     this.buildNewLevel();
-
-    if (!this.isSoftwareGl) {
-      try {
-        this.renderer.compile(this.scene, this.camera);
-      } catch {
-        // Ignore shader pre-compilation issues on constrained WebGL drivers
-      }
-    }
 
     // 10. Events
     this.handleResizeBound = this.onResize.bind(this);
     this.handleKeyDownBound = this.onKeyDown.bind(this);
     this.handleKeyUpBound = this.onKeyUp.bind(this);
     this.handleMouseDownBound = this.onMouseDown.bind(this);
+    this.handleMouseMoveBound = this.onMouseMove.bind(this);
+    this.handleMouseUpBound = this.onMouseUp.bind(this);
     this.handleContextMenuBound = (e: MouseEvent) => e.preventDefault();
     this.handlePointerLockChangeBound = this.onPointerLockChange.bind(this);
+    this.handlePointerLockErrorBound = this.onPointerLockError.bind(this);
     this.handleContextLostBound = (e: Event) => {
       e.preventDefault();
       this.contextLost = true;
@@ -851,31 +828,8 @@ export class BackroomsEngine {
       this.envRenderTarget = this.buildHospitalEnvironment();
       this.scene.environment = this.envRenderTarget ? this.envRenderTarget.texture : null;
 
-      const curW =
-        this.container.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280);
-      const curH =
-        this.container.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 720);
-      const curPr = this.renderer.getPixelRatio();
-
-      this.postProcessor?.dispose();
-      this.postProcessor = null;
-      if (!this.isSoftwareGl && this.graphicsQuality !== 'performance') {
-        try {
-          this.postProcessor = new CinemaPostProcessor(
-            this.renderer,
-            this.scene,
-            this.camera,
-            this.textures.lensDirtMap,
-            curW,
-            curH,
-            this.graphicsQuality !== 'ultra'
-          );
-          this.postProcessor.setQualityMode(this.graphicsQuality, curW, curH, curPr);
-        } catch {
-          this.postProcessor = null;
-        }
-      }
-
+      this.renderer.shadowMap.enabled =
+        !this.isMobileGpuMode() && !this.isSoftwareGl && this.graphicsQuality !== 'performance';
       this.renderer.shadowMap.needsUpdate = true;
       this.audio.setMuted(this.wasMutedBeforeLoss);
       this.clock.getDelta();
@@ -885,161 +839,32 @@ export class BackroomsEngine {
     window.addEventListener('resize', this.handleResizeBound);
     window.addEventListener('keydown', this.handleKeyDownBound);
     window.addEventListener('keyup', this.handleKeyUpBound);
+    window.addEventListener('mousemove', this.handleMouseMoveBound);
+    window.addEventListener('mouseup', this.handleMouseUpBound);
     this.renderer.domElement.addEventListener('mousedown', this.handleMouseDownBound);
     this.renderer.domElement.addEventListener('contextmenu', this.handleContextMenuBound);
     document.addEventListener('pointerlockchange', this.handlePointerLockChangeBound);
+    document.addEventListener('pointerlockerror', this.handlePointerLockErrorBound);
     this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLostBound);
     this.renderer.domElement.addEventListener(
       'webglcontextrestored',
       this.handleContextRestoredBound
     );
 
-    this.multiplayer = new MultiplayerManager();
-    this.setupMultiplayerListeners();
-
     this.emitHud();
     this.tick();
   }
 
-  private setupMultiplayerListeners(): void {
-    this.multiplayer.onMemberChange = () => {
-      this.emitHud();
-    };
-
-    this.multiplayer.onGameStart = () => {
-      if (this.phase === 'menu' || this.phase === 'starting') {
-        this.coopLobbyOpen = false;
-        this.startNewGame();
-      }
-    };
-
-    this.multiplayer.onRemoteThrow = (kind, x, y, z, vx, vy, vz) => {
-      this.launchRemoteProjectile(kind, x, y, z, vx, vy, vz);
-    };
-
-    this.multiplayer.onRemoteFlare = (x, z) => {
-      this.spawnLitFlare(x, z);
-    };
-
-    this.multiplayer.onRemoteGenerator = (index) => {
-      this.lightGeneratorRemote(index);
-    };
-
-    this.multiplayer.onRemoteDoor = (doorIndex, isOpen) => {
-      this.toggleDoorRemote(doorIndex, isOpen);
-    };
-
-    this.multiplayer.onRemoteDowned = (name) => {
-      this.audio.playDownedScream();
-      this.setPrompt(I18N[this.language].coop.downedAlert(name), 4.0);
-    };
-
-    this.multiplayer.onRemoteRevived = (name) => {
-      this.audio.playReviveSuccess();
-      this.setPrompt(`${name} ${I18N[this.language].coop.revivedNotice}`, 3.5);
-    };
-
-    this.multiplayer.onLocalRevived = () => {
-      this.isDowned = false;
-      this.downedTimer = 0;
-      this.audio.playReviveSuccess();
-      this.setPrompt(I18N[this.language].coop.revivedNotice, 4.0);
-      this.emitHud();
-    };
-
-    this.multiplayer.onHostMonsterSync = (data) => {
-      this.applyHostMonsterSync(data);
-    };
-  }
-
-  private launchRemoteProjectile(
-    kind: 'bottle' | 'eraser',
-    x: number,
-    y: number,
-    z: number,
-    vx: number,
-    vy: number,
-    vz: number
-  ): void {
-    const mesh = this.itemBuilder.createThrowableMesh(kind);
-    const startPos = new THREE.Vector3(x, y, z);
-    mesh.position.copy(startPos);
-    this.mazeGroup.add(mesh);
-    const vel = new THREE.Vector3(vx, vy, vz);
-    this.thrownProjectiles.push({
-      kind,
-      mesh,
-      pos: startPos,
-      vel,
-      bounced: false,
-    });
-  }
-
-  private lightGeneratorRemote(index: number): void {
-    const gen = this.generatorRigs.find((g) => g.index === index);
-    if (!gen || gen.lit) return;
-    gen.lit = true;
-    gen.statusBulbMat.color.setHex(0x22c55e);
-    gen.statusBulbMat.emissive.setHex(0x4ade80);
-    gen.light.color.setHex(0x4ade80);
-    gen.light.intensity = 2.6;
-    if (this.mazeData.generators[gen.index - 1]) {
-      this.mazeData.generators[gen.index - 1].lit = true;
-    }
-    if (this.mainGateRig?.generatorLeds[gen.index - 1]) {
-      this.mainGateRig.generatorLeds[gen.index - 1].material = this.mainGateRig.ledUnlockedMat;
-    }
-    this.keysCollected = Math.min(TOTAL_GENERATORS, this.keysCollected + 1);
-    this.audio.playGeneratorStart(gen.x, 1.2, gen.z);
-    this.spawnBoneSawSparks(gen.x, 1.15, gen.z, 12);
-    this.syncGateUnlockVisuals();
-    this.redrawPaperMap();
-    this.emitHud();
-  }
-
-  private toggleDoorRemote(doorIndex: number, isOpen: boolean): void {
-    const door = this.doors[doorIndex];
-    if (!door) return;
-    door.isOpen = isOpen;
-    door.targetAngle = isOpen ? 1.52 : 0;
-    this.audio.playDoorCreak(door.x, 1.35, door.z, isOpen, false);
-    this.emitHud();
-  }
-
-  private applyHostMonsterSync(data: any): void {
-    if (!data || this.multiplayer.getRole() !== 'client') return;
-    if (data.eel && this.eelRig) {
-      this.eelRig.root.position.set(data.eel.x, data.eel.y, data.eel.z);
-      this.eelYaw = data.eel.yaw;
-      this.eelState = data.eel.state;
-    }
-    if (data.nurse && this.nurseRig) {
-      this.nurseRig.root.position.set(data.nurse.x, data.nurse.y, data.nurse.z);
-      this.nurseYaw = data.nurse.yaw;
-      this.nurseState = data.nurse.state;
-    }
-    if (data.shark && this.sharkRig) {
-      this.sharkRig.root.position.set(data.shark.x, data.shark.y, data.shark.z);
-      this.sharkYaw = data.shark.yaw;
-      this.sharkState = data.shark.state;
-    }
-  }
-
-  private downPlayer(): void {
-    if (this.isDowned) return;
-    this.isDowned = true;
-    this.downedTimer = 25.0;
-    this.audio.playDownedScream();
-    this.multiplayer.notifyPlayerDowned();
-    this.setPrompt(I18N[this.language].coop.youAreDowned, 4.0);
-    this.emitHud();
+  private isMobileGpuMode(): boolean {
+    if (this.isTouchDevice) return true;
+    return typeof window !== 'undefined' && window.innerWidth < 1024;
   }
 
   private createSafeRenderer(): THREE.WebGLRenderer {
     try {
       return new THREE.WebGLRenderer({
         antialias: false,
-        powerPreference: 'high-performance',
+        powerPreference: 'default',
         failIfMajorPerformanceCaveat: false,
       });
     } catch {
@@ -1047,6 +872,7 @@ export class BackroomsEngine {
         return new THREE.WebGLRenderer({
           alpha: false,
           precision: 'mediump',
+          powerPreference: 'default',
           failIfMajorPerformanceCaveat: false,
         });
       } catch {
@@ -1247,9 +1073,9 @@ export class BackroomsEngine {
       aoMap: this.textures.floorAo,
       aoMapIntensity: 0.85,
       metalness: 0.08,
-      clearcoat: this.rayTracing ? 1.0 : 0.8,
-      clearcoatRoughness: this.rayTracing ? 0.05 : 0.15,
-      reflectivity: this.rayTracing ? 0.95 : 0.5,
+      clearcoat: 0.8,
+      clearcoatRoughness: 0.14,
+      reflectivity: 0.55,
     });
     const indoorFloorMat = this.indoorFloorMat;
     const asphaltMat = new THREE.MeshStandardMaterial({
@@ -1358,11 +1184,12 @@ export class BackroomsEngine {
         addFlatInstances(soilFloorByChunk[cz][cx], outdoorTileGeo, soilMat, 0);
         addFlatInstances(indoorCeilByChunk[cz][cx], ceilTileGeo, ceilMat, WALL_HEIGHT);
 
+        const canCastWorldShadow = !this.isMobileGpuMode() && !this.isSoftwareGl;
         const walls = wallByChunk[cz][cx];
         if (walls.length > 0) {
           const wallInst = new THREE.InstancedMesh(wallGeo, wallMat, walls.length);
-          wallInst.castShadow = !this.isSoftwareGl;
-          wallInst.receiveShadow = true;
+          wallInst.castShadow = canCastWorldShadow;
+          wallInst.receiveShadow = canCastWorldShadow;
           const baseInst = new THREE.InstancedMesh(baseGeo, baseboardMat, walls.length);
           walls.forEach((p, idx) => {
             _dummy.position.set(p.x, WALL_HEIGHT / 2, p.z);
@@ -1385,8 +1212,8 @@ export class BackroomsEngine {
         const pillars = pillarByChunk[cz][cx];
         if (pillars.length > 0) {
           const pInst = new THREE.InstancedMesh(pGeo, wallMat, pillars.length);
-          pInst.castShadow = !this.isSoftwareGl;
-          pInst.receiveShadow = true;
+          pInst.castShadow = canCastWorldShadow;
+          pInst.receiveShadow = canCastWorldShadow;
           const pBaseInst = new THREE.InstancedMesh(pBaseGeo, baseboardMat, pillars.length);
           pillars.forEach((p, idx) => {
             _dummy.position.set(p.x, WALL_HEIGHT / 2, p.z);
@@ -1453,11 +1280,11 @@ export class BackroomsEngine {
         color: 0x050c12,
         normalMap: this.textures.culvertWaterNormal,
         normalScale: new THREE.Vector2(0.75, 0.75),
-        roughness: this.rayTracing ? 0.02 : 0.08,
-        metalness: this.rayTracing ? 0.45 : 0.25,
+        roughness: 0.08,
+        metalness: 0.25,
         clearcoat: 1.0,
-        clearcoatRoughness: this.rayTracing ? 0.02 : 0.06,
-        reflectivity: this.rayTracing ? 1.0 : 0.5,
+        clearcoatRoughness: 0.06,
+        reflectivity: 0.55,
         transparent: true,
         opacity: 0.84,
       });
@@ -1695,7 +1522,7 @@ export class BackroomsEngine {
           const list = pipeByChunk[cz][cx];
           if (list.length === 0) continue;
           const pipeInst = new THREE.InstancedMesh(pipeGeo, pipeMat, list.length);
-          pipeInst.castShadow = !this.isSoftwareGl;
+          pipeInst.castShadow = !this.isMobileGpuMode() && !this.isSoftwareGl;
           list.forEach((seg, idx) => {
             _dummy.position.set(seg.x, WALL_HEIGHT - 0.14, seg.z);
             _dummy.rotation.set(0, seg.rotY, 0);
@@ -1816,11 +1643,6 @@ export class BackroomsEngine {
     this.collectedItemIds.clear();
     this.throwablesQueue = [];
     this.inventoryOpen = false;
-    this.isDowned = false;
-    this.downedTimer = 0;
-    this.reviveProgress = 0;
-    this.isReviving = false;
-    this.isHoldingRevive = false;
     this.monsterGrazeCooldown = 0;
     this.audio.setInventoryMuffled(false);
     this.mapOpen = false;
@@ -1937,6 +1759,7 @@ export class BackroomsEngine {
     this.exhausted = false;
     this.sanity = 100;
     this.redrawPaperMap();
+    this.hasFreshLevelReady = true;
     this.setPrompt(I18N[this.language].prompts.checkReception, 4.8);
   }
 
@@ -2146,9 +1969,13 @@ export class BackroomsEngine {
       this.touchMoveY = 0;
       this.touchSprinting = false;
       this.touchLeanDir = 0;
+      this.keys.clear();
+      this.hasFreshLevelReady = false;
+      this.mouseDragLooking = false;
       this.phase = 'playing';
-      this.wakeFadeTimer = 0.55;
-      this.transitionFade = 1;
+      this.wakeFadeTimer = 0;
+      this.transitionFade = 0;
+      this.clock.getDelta();
       if (!this.isTouchControlsActive()) {
         this.lockPointer();
       }
@@ -2211,9 +2038,11 @@ export class BackroomsEngine {
 
   public setTouchControlsEnabled(enabled: boolean): void {
     this.touchControlsOverride = enabled;
-    if (enabled && document.pointerLockElement === this.renderer.domElement) {
-      document.exitPointerLock();
-    }
+    try {
+      if (enabled && document.pointerLockElement === this.renderer.domElement) {
+        document.exitPointerLock();
+      }
+    } catch {}
     this.touchMoveX = 0;
     this.touchMoveY = 0;
     this.touchSprinting = false;
@@ -2253,9 +2082,11 @@ export class BackroomsEngine {
     this.audio.unlock();
     this.audio.setInventoryMuffled(true);
     this.audio.playInventoryToggle(true);
-    if (document.pointerLockElement === this.renderer.domElement) {
-      document.exitPointerLock();
-    }
+    try {
+      if (document.pointerLockElement === this.renderer.domElement) {
+        document.exitPointerLock();
+      }
+    } catch {}
     this.emitHud();
   }
 
@@ -2412,7 +2243,6 @@ export class BackroomsEngine {
       this.alertEelToSound(gen.x, gen.z, 46);
       this.alertNurseToSound(gen.x, gen.z, 40, true);
 
-      this.multiplayer.notifyGeneratorLit(gen.index);
       this.syncGateUnlockVisuals();
       this.redrawPaperMap();
       this.sanity = Math.min(100, this.sanity + 16);
@@ -2457,10 +2287,6 @@ export class BackroomsEngine {
       if (isSlam) {
         this.alertNurseToSound(door.x, door.z, 24, true);
         this.alertEelToSound(door.x, door.z, 20);
-      }
-      const doorIdx = this.doors.indexOf(door);
-      if (doorIdx !== -1) {
-        this.multiplayer.notifyDoorToggle(doorIdx, door.isOpen);
       }
       this.interactPrompt = door.isOpen ? tPrompts.closeDoorPrompt : tPrompts.openDoorPrompt;
       this.emitHud();
@@ -2570,13 +2396,19 @@ export class BackroomsEngine {
     this.phase = 'escaped';
     this.escapeWhiteFade = 1;
     this.clearSavedProgress();
-    if (document.pointerLockElement === this.renderer.domElement) {
-      document.exitPointerLock();
-    }
+    try {
+      if (document.pointerLockElement === this.renderer.domElement) {
+        document.exitPointerLock();
+      }
+    } catch {}
     if (this.bestTimeSeconds === null || this.elapsedSeconds < this.bestTimeSeconds) {
       this.bestTimeSeconds = this.elapsedSeconds;
       if (typeof window !== 'undefined') {
-        window.localStorage.setItem(BEST_TIME_KEY, String(this.elapsedSeconds));
+        try {
+          window.localStorage.setItem(BEST_TIME_KEY, String(this.elapsedSeconds));
+        } catch {
+          // Ignore storage errors in restricted browsing contexts
+        }
       }
     }
     this.audio.updateAmbience(false, 1, 0, false, false, false, 0, 100, 0, true);
@@ -2635,14 +2467,9 @@ export class BackroomsEngine {
       vel,
       bounced: false,
     });
-
-    if (kind === 'bottle' || kind === 'eraser') {
-      this.multiplayer.notifyThrow(kind, startPos.x, startPos.y, startPos.z, vel.x, vel.y, vel.z);
-    }
   }
 
   private spawnLitFlare(x: number, z: number): void {
-    this.multiplayer.notifyFlare(x, z);
     const grp = new THREE.Group();
     grp.position.set(x, 0.04, z);
     const stick = this.itemBuilder.createThrowableMesh('flare');
@@ -2735,6 +2562,7 @@ export class BackroomsEngine {
       this.touchMoveY = 0;
       this.touchSprinting = false;
       this.touchLeanDir = 0;
+      this.mouseDragLooking = false;
       this.audio.updateMenuAmbience(false);
       this.audio.updateAmbience(false, 1, 0, false, false, false, 0, 100);
     } else {
@@ -2750,12 +2578,17 @@ export class BackroomsEngine {
     this.touchMoveY = 0;
     this.touchSprinting = false;
     this.touchLeanDir = 0;
+    this.mouseDragLooking = false;
     this.inventoryOpen = false;
     this.audio.setInventoryMuffled(false);
     this.saveProgress();
     this.phase = 'paused';
-    if (document.pointerLockElement === this.renderer.domElement) {
-      document.exitPointerLock();
+    try {
+      if (document.pointerLockElement === this.renderer.domElement) {
+        document.exitPointerLock();
+      }
+    } catch {
+      // Ignore pointer lock exit errors
     }
     this.emitHud();
   }
@@ -2764,54 +2597,99 @@ export class BackroomsEngine {
     try {
       this.audio.unlock();
       this.audio.playUiSelect(true);
-    } catch {}
+    } catch {
+      // Never block gameplay entry if audio initialization fails
+    }
     this.clearSavedProgress();
+    this.keys.clear();
     this.touchMoveX = 0;
     this.touchMoveY = 0;
     this.touchSprinting = false;
     this.touchLeanDir = 0;
+    this.mouseDragLooking = false;
 
     this.beginGameplayImmediate();
   }
 
   private beginGameplayImmediate(): void {
-    this.buildNewLevel();
+    try {
+      if (!this.hasFreshLevelReady || !this.mazeData) {
+        this.buildNewLevel();
+      }
+      this.hasFreshLevelReady = false;
+      this.currentZone = getZoneAtWorld(this.playerPos.x, this.playerPos.z);
+      this.applyDifficultyAtmosphere(true);
+      this.updateChunkStreaming(true);
+      this.camera.position.copy(this.playerPos);
+      this.camera.rotation.set(0, Math.PI, 0, 'YXZ');
+      this.camera.fov = 72;
+      this.camera.updateProjectionMatrix();
+      this.prevCamYaw = Math.PI;
+      this.prevCamPitch = 0;
+    } catch (err) {
+      this.hasFreshLevelReady = false;
+      console.error('Failed to prepare level for gameplay:', err);
+      if (!this.mazeData) {
+        this.onContextError('Không thể khởi tạo bản đồ trò chơi. Vui lòng tải lại trang.');
+        return;
+      }
+    }
+
+    this.keys.clear();
     this.touchMoveX = 0;
     this.touchMoveY = 0;
     this.touchSprinting = false;
     this.touchLeanDir = 0;
+    this.mouseDragLooking = false;
+    this.inventoryOpen = false;
+    this.mapOpen = false;
+    this.transitionTimer = 0;
+    this.wakeFadeTimer = 0;
+    this.transitionFade = 0;
+    this.escapeTimer = 0;
+    this.escapeWhiteFade = 0;
     this.phase = 'playing';
-    this.wakeFadeTimer = 0.55;
-    this.transitionFade = 1;
+    this.clock.getDelta();
+    this.emitHud();
+
     if (!this.isTouchControlsActive()) {
       this.lockPointer();
     }
-    this.emitHud();
   }
 
   public resumeGame(): void {
     if (this.phase === 'paused') {
-      this.audio.unlock();
-      this.audio.playUiSelect(false);
+      try {
+        this.audio.unlock();
+        this.audio.playUiSelect(false);
+      } catch {}
+      this.keys.clear();
       this.touchMoveX = 0;
       this.touchMoveY = 0;
       this.touchSprinting = false;
       this.touchLeanDir = 0;
+      this.mouseDragLooking = false;
       this.phase = 'playing';
+      this.clock.getDelta();
+      this.emitHud();
       if (!this.isTouchControlsActive()) {
         this.lockPointer();
       }
-      this.emitHud();
     }
   }
 
   public returnToMenu(): void {
-    if (document.pointerLockElement === this.renderer.domElement) {
-      document.exitPointerLock();
-    }
+    try {
+      if (document.pointerLockElement === this.renderer.domElement) {
+        document.exitPointerLock();
+      }
+    } catch {}
+    this.wasPointerLocked = false;
+    this.mouseDragLooking = false;
     this.audio.setInventoryMuffled(false);
     this.audio.playUiSelect(false);
     this.inventoryOpen = false;
+    this.keys.clear();
     this.touchMoveX = 0;
     this.touchMoveY = 0;
     this.touchSprinting = false;
@@ -2875,26 +2753,34 @@ export class BackroomsEngine {
   }
 
   public setGraphicsQuality(quality: GraphicsQuality): void {
-    this.graphicsQuality = this.isSoftwareGl ? 'performance' : quality;
-    const width = this.container.clientWidth || window.innerWidth;
-    const height = this.container.clientHeight || window.innerHeight;
+    const isMobileGpu = this.isMobileGpuMode();
+    this.graphicsQuality = this.isSoftwareGl || isMobileGpu ? 'performance' : quality;
+    const width = Math.max(1, this.container.clientWidth || window.innerWidth || 1280);
+    const height = Math.max(1, this.container.clientHeight || window.innerHeight || 720);
     const maxDpr =
-      this.graphicsQuality === 'performance'
+      isMobileGpu || this.isSoftwareGl || this.graphicsQuality === 'performance'
         ? 1
         : this.graphicsQuality === 'balanced'
           ? 1.35
           : 2;
-    const pr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, maxDpr);
+    const pr = isMobileGpu || this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, maxDpr);
 
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(width, height);
-    this.renderer.shadowMap.enabled =
-      !this.isSoftwareGl && this.graphicsQuality !== 'performance';
+    const shadowsEnabled =
+      !isMobileGpu && !this.isSoftwareGl && this.graphicsQuality !== 'performance';
+    this.renderer.shadowMap.enabled = shadowsEnabled;
     this.renderer.shadowMap.needsUpdate = true;
 
     const flashSize =
-      this.graphicsQuality === 'ultra' ? 2048 : this.graphicsQuality === 'balanced' ? 1024 : 512;
-    this.flashlight.castShadow = !this.isSoftwareGl && this.graphicsQuality !== 'performance';
+      isMobileGpu
+        ? 512
+        : this.graphicsQuality === 'ultra'
+          ? 2048
+          : this.graphicsQuality === 'balanced'
+            ? 1024
+            : 512;
+    this.flashlight.castShadow = shadowsEnabled;
     if (
       this.flashlight.shadow.mapSize.width !== flashSize &&
       this.flashlight.shadow.map
@@ -2905,105 +2791,19 @@ export class BackroomsEngine {
     this.flashlight.shadow.mapSize.set(flashSize, flashSize);
 
     const shadowCasters =
-      this.graphicsQuality === 'ultra' ? 2 : this.graphicsQuality === 'balanced' ? 1 : 0;
+      !shadowsEnabled
+        ? 0
+        : this.graphicsQuality === 'ultra'
+          ? 2
+          : this.graphicsQuality === 'balanced'
+            ? 1
+            : 0;
     this.ceilingLightPool.forEach((pLight, idx) => {
-      pLight.castShadow = !this.isSoftwareGl && idx < shadowCasters;
+      pLight.castShadow = idx < shadowCasters;
     });
 
     this.dustMat.uniforms.uPixelRatio.value = pr;
-    if (this.postProcessor) {
-      this.postProcessor.setQualityMode(this.graphicsQuality, width, height, pr);
-    }
     this.emitHud();
-  }
-
-  public getRayTracing(): boolean {
-    return this.rayTracing;
-  }
-
-  public toggleRayTracing(): void {
-    this.setRayTracing(!this.rayTracing);
-  }
-
-  public setRayTracing(enabled: boolean): void {
-    this.rayTracing = enabled;
-    if (this.flashlight && !this.isSoftwareGl) {
-      const flashSize = enabled
-        ? 4096
-        : this.graphicsQuality === 'ultra'
-          ? 2048
-          : this.graphicsQuality === 'balanced'
-            ? 1024
-            : 512;
-      if (this.flashlight.shadow.mapSize.width !== flashSize && this.flashlight.shadow.map) {
-        this.flashlight.shadow.map.dispose();
-        this.flashlight.shadow.map = null;
-      }
-      this.flashlight.shadow.mapSize.set(flashSize, flashSize);
-    }
-    if (this.indoorFloorMat) {
-      this.indoorFloorMat.clearcoat = enabled ? 1.0 : 0.8;
-      this.indoorFloorMat.clearcoatRoughness = enabled ? 0.05 : 0.15;
-      this.indoorFloorMat.reflectivity = enabled ? 0.95 : 0.5;
-    }
-    if (this.culvertWaterMat) {
-      this.culvertWaterMat.roughness = enabled ? 0.02 : 0.08;
-      this.culvertWaterMat.metalness = enabled ? 0.45 : 0.25;
-      this.culvertWaterMat.clearcoatRoughness = enabled ? 0.02 : 0.06;
-      this.culvertWaterMat.reflectivity = enabled ? 1.0 : 0.5;
-    }
-    if (this.postProcessor) {
-      this.postProcessor.setRayTracing(enabled);
-    }
-    this.emitHud();
-  }
-
-  public openCoopLobby(): void {
-    this.coopLobbyOpen = true;
-    this.audio.playUiSelect(false);
-    this.emitHud();
-  }
-
-  public closeCoopLobby(): void {
-    this.coopLobbyOpen = false;
-    this.multiplayer.leaveRoom();
-    this.audio.playUiSelect(false);
-    this.emitHud();
-  }
-
-  public async hostCoopRoom(playerName: string): Promise<string> {
-    this.audio.playUiSelect(true);
-    const code = await this.multiplayer.hostRoom(playerName);
-    this.emitHud();
-    return code;
-  }
-
-  public async joinCoopRoom(code: string, playerName: string): Promise<boolean> {
-    this.audio.playUiSelect(true);
-    const success = await this.multiplayer.joinRoom(code, playerName);
-    this.emitHud();
-    return success;
-  }
-
-  public leaveCoopRoom(): void {
-    this.multiplayer.leaveRoom();
-    this.emitHud();
-  }
-
-  public launchCoopGame(): void {
-    this.multiplayer.launchGame();
-    this.coopLobbyOpen = false;
-    this.startNewGame();
-  }
-
-  public async toggleCoopVoiceChat(): Promise<boolean> {
-    const active = await this.multiplayer.toggleVoiceChat(this.audio);
-    this.emitHud();
-    return active;
-  }
-
-  public setHoldingRevive(holding: boolean): void {
-    this.isHoldingRevive = holding;
   }
 
   private applyDifficultyAtmosphere(immediate = false): void {
@@ -3066,20 +2866,39 @@ export class BackroomsEngine {
   }
 
   public lockPointer(): void {
-    if (this.isTouchControlsActive()) return;
+    if (this.isTouchControlsActive() || typeof document === 'undefined') return;
+    const el = this.renderer.domElement;
+    if (!el || typeof el.requestPointerLock !== 'function') return;
+    if (document.pointerLockElement === el) return;
     try {
-      if (document.pointerLockElement !== this.renderer.domElement) {
-        this.controls.lock();
+      const maybePromise = el.requestPointerLock() as unknown as Promise<void> | undefined;
+      if (maybePromise && typeof maybePromise.catch === 'function') {
+        maybePromise.catch(() => {
+          // Sandboxed iframes may block PointerLock; mouse-drag look fallback remains active
+        });
       }
     } catch {
-      // Ignore pointer lock rejection
+      // Ignore synchronous pointer lock denial
     }
   }
 
+  private onPointerLockError(): void {
+    this.wasPointerLocked = false;
+  }
+
   private onPointerLockChange(): void {
-    if (this.isTouchControlsActive()) return;
     const locked = document.pointerLockElement === this.renderer.domElement;
-    if (!locked && this.phase === 'playing') {
+    if (locked) {
+      this.wasPointerLocked = true;
+      this.mouseDragLooking = false;
+      return;
+    }
+
+    const previouslyLocked = this.wasPointerLocked;
+    this.wasPointerLocked = false;
+    if (this.isTouchControlsActive()) return;
+
+    if (previouslyLocked && this.phase === 'playing' && !this.inventoryOpen) {
       this.keys.clear();
       this.saveProgress();
       this.phase = 'paused';
@@ -3088,21 +2907,68 @@ export class BackroomsEngine {
   }
 
   private onMouseDown(e: MouseEvent): void {
-    if (this.phase !== 'playing' || this.isTouchControlsActive()) return;
+    if (this.phase !== 'playing' || this.inventoryOpen || this.isTouchControlsActive()) return;
+    this.audio.unlock();
+
+    const isLocked = document.pointerLockElement === this.renderer.domElement;
     if (e.button === 0) {
       if (
-        document.pointerLockElement === this.renderer.domElement &&
+        isLocked &&
         (this.interactTarget || this.interactGenerator || this.interactDoor || this.interactGate)
       ) {
         this.interact();
-      } else {
+      } else if (!isLocked) {
+        this.mouseDragLooking = true;
+        this.mouseDragLastX = e.clientX;
+        this.mouseDragLastY = e.clientY;
+        this.mouseDragMoved = 0;
         this.lockPointer();
       }
     } else if (e.button === 2) {
       e.preventDefault();
-      if (document.pointerLockElement === this.renderer.domElement) {
-        this.throwDistraction();
-      }
+      this.throwDistraction();
+    }
+  }
+
+  private onMouseMove(e: MouseEvent): void {
+    if (!this.mouseDragLooking || this.isTouchControlsActive() || this.inventoryOpen) return;
+    if (this.phase !== 'playing' && this.phase !== 'escaping') {
+      this.mouseDragLooking = false;
+      return;
+    }
+    if (document.pointerLockElement === this.renderer.domElement) {
+      this.mouseDragLooking = false;
+      return;
+    }
+
+    const dx = e.clientX - this.mouseDragLastX;
+    const dy = e.clientY - this.mouseDragLastY;
+    this.mouseDragLastX = e.clientX;
+    this.mouseDragLastY = e.clientY;
+    this.mouseDragMoved += Math.hypot(dx, dy);
+
+    const lookScale = 0.0032 * this.sensitivity;
+    this.camera.rotation.order = 'YXZ';
+    this.camera.rotation.y -= dx * lookScale;
+    this.camera.rotation.x = Math.max(
+      -Math.PI * 0.44,
+      Math.min(Math.PI * 0.44, this.camera.rotation.x - dy * lookScale)
+    );
+  }
+
+  private onMouseUp(e: MouseEvent): void {
+    if (e.button !== 0 || !this.mouseDragLooking) return;
+    this.mouseDragLooking = false;
+
+    if (
+      this.phase === 'playing' &&
+      !this.inventoryOpen &&
+      !this.isTouchControlsActive() &&
+      document.pointerLockElement !== this.renderer.domElement &&
+      this.mouseDragMoved < 6 &&
+      (this.interactTarget || this.interactGenerator || this.interactDoor || this.interactGate)
+    ) {
+      this.interact();
     }
   }
 
@@ -3115,10 +2981,17 @@ export class BackroomsEngine {
         this.toggleInventory();
         return;
       }
-      if (e.code === 'Escape' && this.inventoryOpen && !e.repeat) {
-        e.preventDefault();
-        this.closeInventory();
-        return;
+      if (e.code === 'Escape' && !e.repeat) {
+        if (this.inventoryOpen) {
+          e.preventDefault();
+          this.closeInventory();
+          return;
+        }
+        if (document.pointerLockElement !== this.renderer.domElement) {
+          e.preventDefault();
+          this.pauseGame();
+          return;
+        }
       }
       if (this.inventoryOpen) {
         return;
@@ -3151,6 +3024,9 @@ export class BackroomsEngine {
       } else if (e.code === 'Digit5' && !e.repeat) {
         this.useInventorySlot(5);
       }
+    } else if (this.phase === 'paused' && e.code === 'Escape' && !e.repeat) {
+      e.preventDefault();
+      this.resumeGame();
     }
   }
 
@@ -3160,16 +3036,22 @@ export class BackroomsEngine {
 
   private onResize(): void {
     if (this.disposed) return;
-    const width = this.container.clientWidth || window.innerWidth;
-    const height = this.container.clientHeight || window.innerHeight;
+    const width = Math.max(1, this.container.clientWidth || window.innerWidth || 1280);
+    const height = Math.max(1, this.container.clientHeight || window.innerHeight || 720);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+
+    const isMobileGpu = this.isMobileGpuMode();
+    const maxDpr =
+      isMobileGpu || this.isSoftwareGl || this.graphicsQuality === 'performance'
+        ? 1
+        : this.graphicsQuality === 'balanced'
+          ? 1.35
+          : 2;
+    const pr = isMobileGpu || this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, maxDpr);
+    this.renderer.setPixelRatio(pr);
     this.renderer.setSize(width, height);
-    const pr = this.renderer.getPixelRatio();
     this.dustMat.uniforms.uPixelRatio.value = pr;
-    if (this.postProcessor) {
-      this.postProcessor.resize(width, height, pr, this.graphicsQuality !== 'ultra');
-    }
   }
 
   private updateNearestCeilingLights(time: number): number {
@@ -3298,7 +3180,6 @@ export class BackroomsEngine {
     const rawMag = Math.hypot(moveX, moveZ);
     const moving = rawMag > 0.08;
     const wantsSprint =
-      !this.isDowned &&
       (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprinting) &&
       moving &&
       !this.crouching;
@@ -3317,21 +3198,12 @@ export class BackroomsEngine {
       }
     }
 
-    if (this.isDowned) {
-      this.downedTimer = Math.max(0, this.downedTimer - delta);
-      if (this.downedTimer <= 0 && this.phase === 'playing') {
-        this.triggerJumpscare('nurse');
-      }
-    }
-
     const analogScale = isSprinting ? 1 : Math.min(1, rawMag);
-    const baseSpeed = this.isDowned
-      ? 0.75
-      : this.crouching
-        ? CROUCH_SPEED
-        : isSprinting
-          ? SPRINT_SPEED
-          : WALK_SPEED;
+    const baseSpeed = this.crouching
+      ? CROUCH_SPEED
+      : isSprinting
+        ? SPRINT_SPEED
+        : WALK_SPEED;
     const targetSpeed = baseSpeed * analogScale;
 
     this.camera.getWorldDirection(_forward);
@@ -3371,46 +3243,12 @@ export class BackroomsEngine {
       this.playerPos.z = resolved.z;
     }
 
-    // Teammate Reviving Proximity Check in Co-op
-    if (!this.isDowned && this.multiplayer.getRole() !== 'none') {
-      const nearestDowned = this.multiplayer.getNearestDownedTeammate(
-        this.playerPos.x,
-        this.playerPos.z,
-        2.4
-      );
-      if (nearestDowned) {
-        this.interactPrompt = I18N[this.language].prompts.reviveTeammatePrompt;
-        if (this.keys.has('KeyE') || this.isHoldingRevive) {
-          this.isReviving = true;
-          this.reviveProgress += delta / 3.0;
-          this.audio.playReviveProgress(this.reviveProgress);
-          if (this.reviveProgress >= 1.0) {
-            this.audio.playReviveSuccess();
-            this.multiplayer.notifyPlayerRevived(nearestDowned.id);
-            this.reviveProgress = 0;
-            this.isReviving = false;
-          }
-        } else {
-          this.isReviving = false;
-          this.reviveProgress = Math.max(0, this.reviveProgress - delta * 1.5);
-        }
-      } else if (
-        !this.interactTarget &&
-        !this.interactGenerator &&
-        !this.interactDoor &&
-        !this.interactGate
-      ) {
-        this.isReviving = false;
-        this.reviveProgress = 0;
-      }
-    }
-
-    // Smooth crouch or prone camera height
-    const targetEye = this.isDowned ? 0.45 : this.crouching ? CROUCH_EYE_HEIGHT : STAND_EYE_HEIGHT;
+    // Smooth crouch camera height
+    const targetEye = this.crouching ? CROUCH_EYE_HEIGHT : STAND_EYE_HEIGHT;
     this.currentEyeHeight = THREE.MathUtils.damp(this.currentEyeHeight, targetEye, 11, delta);
 
     // Peek / Lean
-    const targetLean = this.isDowned ? 0 : this.getActiveLeanDirection();
+    const targetLean = this.getActiveLeanDirection();
     this.leanFactor = THREE.MathUtils.damp(this.leanFactor, targetLean, 10, delta);
     const desiredLeanX = this.playerPos.x + _right.x * (this.leanFactor * 0.44);
     const desiredLeanZ = this.playerPos.z + _right.z * (this.leanFactor * 0.44);
@@ -5338,9 +5176,11 @@ export class BackroomsEngine {
       this.grabHandsRig.root.visible = false;
       this.jumpscareLight.intensity = 0;
       this.phase = 'gameover';
-      if (document.pointerLockElement === this.renderer.domElement) {
-        document.exitPointerLock();
-      }
+      try {
+        if (document.pointerLockElement === this.renderer.domElement) {
+          document.exitPointerLock();
+        }
+      } catch {}
       this.audio.updateAmbience(false, 1, 0, false, false, false, 0, 100);
       this.emitHud();
     }
@@ -5446,16 +5286,6 @@ export class BackroomsEngine {
       sensitivity: this.sensitivity,
       isTouchDevice: this.isTouchDevice,
       touchControlsActive: this.isTouchControlsActive(),
-      rayTracing: this.rayTracing,
-      coopLobbyOpen: this.coopLobbyOpen,
-      isMultiplayer: this.multiplayer.getRole() !== 'none',
-      roomCode: this.multiplayer.getRoomCode(),
-      coopMembers: this.multiplayer.getMembers(),
-      isDowned: this.isDowned,
-      downedTimer: this.downedTimer,
-      reviveProgress: this.reviveProgress,
-      isReviving: this.isReviving,
-      proximityVoiceActive: this.multiplayer.isVoiceChatActive(),
     });
   }
 
@@ -5479,456 +5309,469 @@ export class BackroomsEngine {
     if (this.disposed || this.contextLost) return;
     if (this.orientationPaused) {
       this.clock.getDelta();
+      if (this.isSoftwareGl) {
+        this.frameId = window.setTimeout(this.tick, 120);
+      } else {
+        this.frameId = requestAnimationFrame(this.tick);
+      }
       return;
     }
 
-    const delta = Math.min(this.clock.getDelta(), 0.05);
-    this.totalRuntime += delta;
+    try {
+      const delta = Math.min(this.clock.getDelta(), 0.05);
+      this.totalRuntime += delta;
 
-    // Smooth per-frame volumetric atmosphere & exposure interpolation across zones
-    this.ambientLight.intensity = THREE.MathUtils.damp(
-      this.ambientLight.intensity,
-      this.targetAmbientIntensity,
-      2.4,
-      delta
-    );
-    this.hemiLight.intensity = THREE.MathUtils.damp(
-      this.hemiLight.intensity,
-      this.targetHemiIntensity,
-      2.4,
-      delta
-    );
-    this.renderer.toneMappingExposure = THREE.MathUtils.damp(
-      this.renderer.toneMappingExposure,
-      this.targetExposure,
-      2.8,
-      delta
-    );
-    if (this.scene.fog instanceof THREE.FogExp2) {
-      this.scene.fog.density = THREE.MathUtils.damp(
-        this.scene.fog.density,
-        this.targetFogDensity,
-        2.2,
+      // Smooth per-frame volumetric atmosphere & exposure interpolation across zones
+      this.ambientLight.intensity = THREE.MathUtils.damp(
+        this.ambientLight.intensity,
+        this.targetAmbientIntensity,
+        2.4,
         delta
       );
-      const colorLerp = 1 - Math.exp(-2.2 * delta);
-      this.scene.fog.color.lerp(this.targetFogColor, colorLerp);
-      if (this.scene.background instanceof THREE.Color) {
-        this.scene.background.lerp(this.targetFogColor, colorLerp);
-      }
-    }
-
-    let postDistortion = 0.06;
-    let postPanic = 0;
-    let dangerPulse = 0;
-
-    if (this.phase === 'menu' || this.phase === 'starting') {
-      const isStarting = this.phase === 'starting';
-      if (isStarting) {
-        this.transitionTimer += delta;
-        this.transitionFade = Math.min(1, this.transitionTimer / 1.05);
-      } else {
-        this.transitionFade = 0;
-      }
-
-      // Live Real-Time 3D Hospital Corridor Diorama
-      const t = this.totalRuntime;
-      const forwardPush = isStarting ? this.transitionTimer * 2.25 : 0;
-      const camX = -0.34 + Math.sin(t * 0.42) * 0.048;
-      const camY = 1.52 + Math.sin(t * 1.15) * 0.018;
-      const camZ = -34.2 + Math.cos(t * 0.36) * 0.042 + forwardPush;
-
-      this.playerPos.set(camX, STAND_EYE_HEIGHT, camZ);
-      this.updateChunkStreaming();
-      this.camera.position.set(camX, camY, camZ);
-      this.camera.rotation.set(
-        -0.025 + Math.cos(t * 0.85) * 0.009,
-        Math.PI + Math.sin(t * 0.21) * 0.032,
-        Math.sin(t * 0.55) * 0.011,
-        'YXZ'
+      this.hemiLight.intensity = THREE.MathUtils.damp(
+        this.hemiLight.intensity,
+        this.targetHemiIntensity,
+        2.4,
+        delta
       );
-
-      if (isStarting) {
-        const targetFov = THREE.MathUtils.lerp(72, 65, this.transitionFade);
-        if (Math.abs(this.camera.fov - targetFov) > 0.05) {
-          this.camera.fov = targetFov;
-          this.camera.updateProjectionMatrix();
+      this.renderer.toneMappingExposure = THREE.MathUtils.damp(
+        this.renderer.toneMappingExposure,
+        this.targetExposure,
+        2.8,
+        delta
+      );
+      if (this.scene.fog instanceof THREE.FogExp2) {
+        this.scene.fog.density = THREE.MathUtils.damp(
+          this.scene.fog.density,
+          this.targetFogDensity,
+          2.2,
+          delta
+        );
+        const colorLerp = 1 - Math.exp(-2.2 * delta);
+        this.scene.fog.color.lerp(this.targetFogColor, colorLerp);
+        if (this.scene.background instanceof THREE.Color) {
+          this.scene.background.lerp(this.targetFogColor, colorLerp);
         }
       }
 
-      // 1. Twisted Nurse Silhouette twitching in the far doorway shadows (~15m down corridor)
-      this.nurseRig.root.position.set(1.55, 0, -18.8);
-      this.nurseRig.root.rotation.y = Math.PI - 0.36;
-      const nurseTwitch =
-        Math.sin(t * 17.3) > 0.94 ? (Math.sin(t * 43) > 0 ? 0.58 : -0.46) : Math.sin(t * 2.4) * 0.09;
-      animateTwistedNurse(this.nurseRig, t * 0.65, 0.2, 'patrol', nurseTwitch, delta);
+      let postDistortion = 0.06;
+      let postPanic = 0;
+      let dangerPulse = 0;
 
-      // 2. Giant Human-Headed Eel slowly slithering across far intersection every 16s
-      const cycle = t % 16.0;
-      if (cycle >= 3.2 && cycle <= 9.2) {
-        const p = (cycle - 3.2) / 6.0;
-        const eelX = THREE.MathUtils.lerp(-7.8, 7.8, p);
-        this.eelRig.root.position.set(eelX, 0, -25.2);
-        this.eelRig.root.rotation.y = Math.PI / 2;
-        const flickerReveal = p > 0.26 && p < 0.72;
-        animateLeviathanEel(
-          this.eelRig,
-          t,
-          2.6,
-          'patrol',
-          flickerReveal,
-          false,
-          camX,
-          camY,
-          camZ
-        );
-        // Brief overhead fluorescent/lightning strobe revealing its pale corpse face
-        if (flickerReveal) {
-          this.jumpscareLight.position.set(eelX * 0.45, 3.05, -24.5);
-          this.jumpscareLight.color.setHex(0xd8f3ff);
-          this.jumpscareLight.intensity = Math.sin(t * 48) > 0.15 ? 3.8 : 0.45;
-          postDistortion = 0.24;
+      if (this.phase === 'menu' || this.phase === 'starting') {
+        const isStarting = this.phase === 'starting';
+        if (isStarting) {
+          this.transitionTimer += delta;
+          this.transitionFade = Math.min(1, this.transitionTimer / 1.05);
         } else {
+          this.transitionFade = 0;
+        }
+
+        // Live Real-Time 3D Hospital Corridor Diorama
+        const t = this.totalRuntime;
+        const forwardPush = isStarting ? this.transitionTimer * 2.25 : 0;
+        const camX = -0.34 + Math.sin(t * 0.42) * 0.048;
+        const camY = 1.52 + Math.sin(t * 1.15) * 0.018;
+        const camZ = -34.2 + Math.cos(t * 0.36) * 0.042 + forwardPush;
+
+        this.playerPos.set(camX, STAND_EYE_HEIGHT, camZ);
+        this.updateChunkStreaming();
+        this.camera.position.set(camX, camY, camZ);
+        this.camera.rotation.set(
+          -0.025 + Math.cos(t * 0.85) * 0.009,
+          Math.PI + Math.sin(t * 0.21) * 0.032,
+          Math.sin(t * 0.55) * 0.011,
+          'YXZ'
+        );
+
+        if (isStarting) {
+          const targetFov = THREE.MathUtils.lerp(72, 65, this.transitionFade);
+          if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+            this.camera.fov = targetFov;
+            this.camera.updateProjectionMatrix();
+          }
+        }
+
+        // 1. Twisted Nurse Silhouette twitching in the far doorway shadows (~15m down corridor)
+        this.nurseRig.root.position.set(1.55, 0, -18.8);
+        this.nurseRig.root.rotation.y = Math.PI - 0.36;
+        const nurseTwitch =
+          Math.sin(t * 17.3) > 0.94 ? (Math.sin(t * 43) > 0 ? 0.58 : -0.46) : Math.sin(t * 2.4) * 0.09;
+        animateTwistedNurse(this.nurseRig, t * 0.65, 0.2, 'patrol', nurseTwitch, delta);
+
+        // 2. Giant Human-Headed Eel slowly slithering across far intersection every 16s
+        const cycle = t % 16.0;
+        if (cycle >= 3.2 && cycle <= 9.2) {
+          const p = (cycle - 3.2) / 6.0;
+          const eelX = THREE.MathUtils.lerp(-7.8, 7.8, p);
+          this.eelRig.root.position.set(eelX, 0, -25.2);
+          this.eelRig.root.rotation.y = Math.PI / 2;
+          const flickerReveal = p > 0.26 && p < 0.72;
+          animateLeviathanEel(
+            this.eelRig,
+            t,
+            2.6,
+            'patrol',
+            flickerReveal,
+            false,
+            camX,
+            camY,
+            camZ
+          );
+          // Brief overhead fluorescent/lightning strobe revealing its pale corpse face
+          if (flickerReveal) {
+            this.jumpscareLight.position.set(eelX * 0.45, 3.05, -24.5);
+            this.jumpscareLight.color.setHex(0xd8f3ff);
+            this.jumpscareLight.intensity = Math.sin(t * 48) > 0.15 ? 3.8 : 0.45;
+            postDistortion = 0.24;
+          } else {
+            this.jumpscareLight.intensity = 0;
+          }
+        } else {
+          this.eelRig.root.position.set(-14.5, 0, -25.2);
           this.jumpscareLight.intensity = 0;
         }
-      } else {
-        this.eelRig.root.position.set(-14.5, 0, -25.2);
-        this.jumpscareLight.intensity = 0;
-      }
 
-      // 3. Submerged Crimson Shark fin gliding briefly across the far diorama hall
-      if (cycle >= 10.5 && cycle <= 15.0) {
-        const sp = (cycle - 10.5) / 4.5;
-        const sharkX = THREE.MathUtils.lerp(6.8, -6.8, sp);
-        this.sharkRig.root.position.set(sharkX, 0, -21.8);
-        this.sharkRig.root.rotation.y = -Math.PI / 2;
-        animateCrimsonShark(this.sharkRig, t, 2.4, 1.0, 0, false, camX, camY, camZ);
-      } else {
-        this.sharkRig.root.position.set(16.0, 0, -21.8);
-      }
+        // 3. Submerged Crimson Shark fin gliding briefly across the far diorama hall
+        if (cycle >= 10.5 && cycle <= 15.0) {
+          const sp = (cycle - 10.5) / 4.5;
+          const sharkX = THREE.MathUtils.lerp(6.8, -6.8, sp);
+          this.sharkRig.root.position.set(sharkX, 0, -21.8);
+          this.sharkRig.root.rotation.y = -Math.PI / 2;
+          animateCrimsonShark(this.sharkRig, t, 2.4, 1.0, 0, false, camX, camY, camZ);
+        } else {
+          this.sharkRig.root.position.set(16.0, 0, -21.8);
+        }
 
-      this.flashlight.intensity = 0;
-      this.volumetricBeam.visible = false;
-      this.paperMapRig.root.visible = false;
-      this.firstPersonHandsRig.root.visible = false;
-      this.updateNearestCeilingLights(t);
-      this.updateParticles(delta);
-      this.audio.updateMenuAmbience(this.phase === 'menu');
+        this.flashlight.intensity = 0;
+        this.volumetricBeam.visible = false;
+        this.paperMapRig.root.visible = false;
+        this.firstPersonHandsRig.root.visible = false;
+        this.updateNearestCeilingLights(t);
+        this.updateParticles(delta);
+        this.audio.updateMenuAmbience(this.phase === 'menu');
 
-      if (isStarting) {
+        if (isStarting) {
+          this.hudSyncTimer += delta;
+          if (this.hudSyncTimer >= 0.03) {
+            this.hudSyncTimer = 0;
+            this.emitHud();
+          }
+          if (this.transitionTimer >= 1.15) {
+            this.jumpscareLight.color.setHex(0xfff1dc);
+            this.jumpscareLight.intensity = 0;
+            this.beginGameplayImmediate();
+          }
+        }
+      } else if (this.phase === 'playing' && this.inventoryOpen) {
+        // Freeze active simulation behind blurred AAA fullscreen inventory
+        this.paperMapRig.root.visible = false;
+        this.firstPersonHandsRig.root.visible = false;
+        this.updateNearestCeilingLights(this.totalRuntime);
+        this.updateParticles(delta * 0.25);
+        this.syncAudioListener();
+        const isOutdoor = this.currentZone === 'courtyard' || this.currentZone === 'gate';
+        this.audio.updateAmbience(true, 1, 0, false, false, false, 0, this.sanity, 0, isOutdoor);
+
+        const sanityStress = Math.max(0, 1 - this.sanity / 100);
+        postDistortion = 0.08 + sanityStress * 0.25;
+        postPanic = sanityStress * 0.35;
+        dangerPulse = 0;
+
+        this.hudSyncTimer += delta;
+        if (this.hudSyncTimer >= 0.08) {
+          this.hudSyncTimer = 0;
+          this.emitHud();
+        }
+      } else if (this.phase === 'playing') {
+        this.elapsedSeconds += delta;
+
+        if (this.wakeFadeTimer > 0) {
+          this.wakeFadeTimer = Math.max(0, this.wakeFadeTimer - delta);
+          this.transitionFade = this.wakeFadeTimer / 0.55;
+        } else {
+          this.transitionFade = 0;
+        }
+
+        if (this.promptTimer > 0) {
+          this.promptTimer -= delta;
+          if (this.promptTimer <= 0) {
+            this.promptMessage = null;
+          }
+        }
+
+        // Curfew PA Broadcast Cycle ("Giờ Giới Nghiêm")
+        if (!this.curfewActive) {
+          this.curfewCooldown -= delta;
+          if (this.curfewCooldown <= 0) {
+            this.curfewActive = true;
+            this.curfewTimer = 60.0;
+            this.sanity = Math.max(10, this.sanity - 8);
+            this.audio.playCurfewPaBroadcast();
+            this.setPrompt(I18N[this.language].prompts.curfewAlert, 5.8);
+            this.redrawPaperMap();
+          }
+        } else {
+          this.curfewTimer -= delta;
+          if (this.curfewTimer <= 0) {
+            this.curfewActive = false;
+            this.curfewCooldown = this.difficulty === 'nightmare' ? 120 : 155;
+            this.setPrompt(I18N[this.language].prompts.curfewEnded, 4.2);
+            this.redrawPaperMap();
+          }
+        }
+
+        const { sprinting, moving, speedMag } = this.updatePlayer(delta);
+        this.updateChunkStreaming();
+
+        const nextZone = getZoneAtWorld(this.playerPos.x, this.playerPos.z);
+        if (nextZone !== this.currentZone) {
+          this.currentZone = nextZone;
+          this.applyDifficultyAtmosphere();
+          this.setPrompt(I18N[this.language].prompts.zoneNames[nextZone], 3.0);
+        }
+
+        // Physical 3D Paper Map Raise/Lower + Live Player Position Update
+        const mapTarget = this.mapOpen ? 1 : 0;
+        this.mapOpenAmount = THREE.MathUtils.damp(this.mapOpenAmount, mapTarget, 12, delta);
+        if (this.mapOpen) {
+          this.mapRedrawTimer -= delta;
+          if (this.mapRedrawTimer <= 0) {
+            this.mapRedrawTimer = 0.45;
+            this.redrawPaperMap();
+          }
+        }
+        animatePaperMapRig(this.paperMapRig, this.mapOpenAmount, this.totalRuntime, moving);
+        this.updateFirstPersonHands(delta, speedMag, sprinting);
+
+        this.updateFlashlight(delta, sprinting);
+        this.currentFlicker = this.updateNearestCeilingLights(this.totalRuntime);
+        this.updateScavengingAndExit(delta);
+        this.updateGeneratorsAndDoors(delta);
+        this.updateDynamicObstacles(delta);
+
+        const eelDist = this.updateLeviathanEelAI(delta, moving);
+        const nurseDist = this.updateTwistedNurseAI(delta, sprinting, moving);
+        const sharkDist = this.updateCrimsonSharkAI(delta);
+        const minMonsterDist = Math.min(eelDist, nurseDist, sharkDist);
+
+        let minChaseDist = Infinity;
+        if (this.eelState === 'chase') minChaseDist = Math.min(minChaseDist, eelDist);
+        if (this.nurseState === 'chase') minChaseDist = Math.min(minChaseDist, nurseDist);
+        if (this.sharkState === 'breaching') minChaseDist = Math.min(minChaseDist, sharkDist);
+
+        const isChasing = minChaseDist < Infinity;
+        this.chaseProximity = isChasing ? Math.max(0, 1 - minChaseDist / 18) : 0;
+        this.chaseElectromagnetic = isChasing ? Math.max(0, 1 - minChaseDist / 12) : 0;
+
+        if (this.monsterGrazeCooldown > 0) {
+          this.monsterGrazeCooldown = Math.max(0, this.monsterGrazeCooldown - delta);
+        }
+        if (isChasing && minChaseDist < 2.6 && this.monsterGrazeCooldown <= 0) {
+          this.monsterGrazeCooldown = 2.6;
+          this.sanity = Math.max(10, this.sanity - 7);
+        }
+
+        this.updateParticles(delta);
+        this.updatePsychologicalEvents(delta, minMonsterDist, moving);
+        this.syncAudioListener();
+
+        const proximityIntensity = Math.max(0, 1 - minMonsterDist / 22);
+
+        // Safe warm light pool check (active light fixtures, lit generators, or burning flares)
+        let nearWarmLightPool = false;
+        for (let i = 0; i < this.lightFixtures.length; i++) {
+          const f = this.lightFixtures[i];
+          if (this.totalRuntime < f.disabledUntil) continue;
+          const dx = this.playerPos.x - f.x;
+          const dz = this.playerPos.z - f.z;
+          if (dx * dx + dz * dz <= 20.25) {
+            nearWarmLightPool = true;
+            break;
+          }
+        }
+        if (!nearWarmLightPool) {
+          for (let i = 0; i < this.generatorRigs.length; i++) {
+            const gen = this.generatorRigs[i];
+            if (!gen.lit) continue;
+            const dx = this.playerPos.x - gen.x;
+            const dz = this.playerPos.z - gen.z;
+            if (dx * dx + dz * dz <= 36) {
+              nearWarmLightPool = true;
+              break;
+            }
+          }
+        }
+        if (!nearWarmLightPool) {
+          for (let i = 0; i < this.activeLitFlares.length; i++) {
+            const flare = this.activeLitFlares[i];
+            const dx = this.playerPos.x - flare.x;
+            const dz = this.playerPos.z - flare.z;
+            if (dx * dx + dz * dz <= 49) {
+              nearWarmLightPool = true;
+              break;
+            }
+          }
+        }
+
+        // Shrinking Brain Integrity (100% down to 10%)
+        if (nearWarmLightPool && !isChasing && minMonsterDist > 12) {
+          this.sanity = Math.min(100, this.sanity + 1.65 * delta);
+        } else {
+          const darknessDrain = !this.flashlightOn && !nearWarmLightPool ? 0.95 : 0;
+          const chaseDrain = proximityIntensity * 4.8 + (isChasing ? 1.4 : 0);
+          const curfewDrain = this.curfewActive && !this.hidingInCover ? 0.75 : 0;
+          const totalDrain = darknessDrain + chaseDrain + curfewDrain;
+          if (totalDrain > 0) {
+            this.sanity = Math.max(10, this.sanity - totalDrain * delta);
+          } else if (!isChasing && minMonsterDist > 16) {
+            this.sanity = Math.min(100, this.sanity + 0.45 * delta);
+          }
+        }
+
+        const isOutdoor = this.currentZone === 'courtyard' || this.currentZone === 'gate';
+        this.audio.updateAmbience(
+          true,
+          this.currentFlicker,
+          proximityIntensity,
+          isChasing,
+          this.exhausted,
+          this.stamina < 22,
+          this.phantomDreadSwell,
+          this.sanity,
+          this.chaseProximity,
+          isOutdoor
+        );
+
+        const activeState: EntityAlertState = isChasing
+          ? 'chase'
+          : this.eelState === 'investigate' ||
+              this.nurseState === 'investigate' ||
+              this.sharkState === 'breach_windup'
+            ? 'investigate'
+            : 'patrol';
+        postDistortion = this.getDistortionLevel(minMonsterDist, activeState);
+        const sanityStress = Math.max(0, 1 - this.sanity / 100);
+        postPanic = Math.min(
+          1,
+          (sprinting ? 0.32 : 0) +
+            (this.exhausted ? 0.42 : 0) +
+            sanityStress * 0.55 +
+            proximityIntensity * 0.45
+        );
+        dangerPulse = isChasing
+          ? Math.max(0.2, postDistortion * 0.75)
+          : this.phantomFlickerTimer > 0
+            ? 0.6
+            : 0;
+
+        // Periodic 10s background Auto-Save
+        this.autoSaveTimer += delta;
+        if (this.autoSaveTimer >= 10) {
+          this.autoSaveTimer = 0;
+          this.saveProgress();
+        }
+
+        this.hudSyncTimer += delta;
+        if (this.wakeFadeTimer > 0 || this.hudSyncTimer >= 0.06) {
+          this.hudSyncTimer = 0;
+          this.emitHud();
+        }
+      } else if (this.phase === 'escaping') {
+        this.escapeTimer += delta;
+        this.elapsedSeconds += delta;
+
+        // Swing heavy iron gate leaves wide open into the night mist
+        if (this.mainGateRig) {
+          this.mainGateRig.gateLeftPivot.rotation.y = THREE.MathUtils.damp(
+            this.mainGateRig.gateLeftPivot.rotation.y,
+            -Math.PI * 0.56,
+            4.6,
+            delta
+          );
+          this.mainGateRig.gateRightPivot.rotation.y = THREE.MathUtils.damp(
+            this.mainGateRig.gateRightPivot.rotation.y,
+            Math.PI * 0.56,
+            4.6,
+            delta
+          );
+        }
+
+        const { sprinting, speedMag } = this.updatePlayer(delta, true);
+        this.updateChunkStreaming();
+        this.paperMapRig.root.visible = false;
+        this.updateFirstPersonHands(delta, speedMag, sprinting);
+        this.updateFlashlight(delta, sprinting);
+        this.currentFlicker = this.updateNearestCeilingLights(this.totalRuntime);
+        this.updateGeneratorsAndDoors(delta);
+        this.updateParticles(delta);
+
+        // Advance pursuing monsters behind player without jumpscaring during finale
+        const eelDist = this.updateLeviathanEelAI(delta, true);
+        const nurseDist = this.updateTwistedNurseAI(delta, sprinting, true);
+        const sharkDist = this.updateCrimsonSharkAI(delta);
+        const minMonsterDist = Math.min(eelDist, nurseDist, sharkDist);
+        this.chaseProximity = Math.max(0.25, 1 - minMonsterDist / 20);
+
+        this.syncAudioListener();
+        this.audio.updateAmbience(
+          true,
+          this.currentFlicker,
+          Math.max(0.35, 1 - minMonsterDist / 22),
+          true,
+          false,
+          false,
+          0.5,
+          this.sanity,
+          this.chaseProximity,
+          true
+        );
+
+        postDistortion = 0.25 + this.chaseProximity * 0.35;
+        postPanic = 0.45 + this.chaseProximity * 0.35;
+        dangerPulse = 0.35;
+
+        const crossedThreshold = this.playerPos.z > this.mazeData.exitWorldPos.z + 2.4;
+        if (crossedThreshold || this.escapeTimer > 3.2) {
+          this.escapeWhiteFade = Math.min(1, this.escapeWhiteFade + delta * 1.15);
+        }
+
         this.hudSyncTimer += delta;
         if (this.hudSyncTimer >= 0.03) {
           this.hudSyncTimer = 0;
           this.emitHud();
         }
-        if (this.transitionTimer >= 1.15) {
-          this.jumpscareLight.color.setHex(0xfff1dc);
-          this.jumpscareLight.intensity = 0;
-          this.beginGameplayImmediate();
+
+        if (this.escapeWhiteFade >= 0.995 || this.escapeTimer >= 5.2) {
+          this.completeEscape();
         }
-      }
-    } else if (this.phase === 'playing' && this.inventoryOpen) {
-      // Freeze active simulation behind blurred AAA fullscreen inventory
-      this.paperMapRig.root.visible = false;
-      this.firstPersonHandsRig.root.visible = false;
-      this.updateNearestCeilingLights(this.totalRuntime);
-      this.updateParticles(delta * 0.25);
-      this.syncAudioListener();
-      const isOutdoor = this.currentZone === 'courtyard' || this.currentZone === 'gate';
-      this.audio.updateAmbience(true, 1, 0, false, false, false, 0, this.sanity, 0, isOutdoor);
+      } else if (this.phase === 'paused') {
+        this.audio.updateAmbience(false, 1, 0, false, false, false, 0, 100);
+      } else if (this.phase === 'jumpscare') {
+        this.paperMapRig.root.visible = false;
+        this.firstPersonHandsRig.root.visible = false;
+        this.updateJumpscare(delta);
+        const progress = Math.max(0, 2.5 - this.jumpscareTimer);
+        postDistortion = progress < 0.4 ? 0.35 : progress > 1.8 ? 1.8 : 1.0;
+        postPanic = progress < 0.4 ? 0.4 : 1.0;
+        dangerPulse = progress < 0.4 ? 0.0 : progress > 1.8 ? 1.0 : 0.75;
 
-      const sanityStress = Math.max(0, 1 - this.sanity / 100);
-      postDistortion = 0.08 + sanityStress * 0.25;
-      postPanic = sanityStress * 0.35;
-      dangerPulse = 0;
-
-      this.hudSyncTimer += delta;
-      if (this.hudSyncTimer >= 0.08) {
-        this.hudSyncTimer = 0;
-        this.emitHud();
-      }
-    } else if (this.phase === 'playing') {
-      this.elapsedSeconds += delta;
-
-      if (this.wakeFadeTimer > 0) {
-        this.wakeFadeTimer = Math.max(0, this.wakeFadeTimer - delta);
-        this.transitionFade = this.wakeFadeTimer / 0.55;
-      } else {
-        this.transitionFade = 0;
-      }
-
-      if (this.promptTimer > 0) {
-        this.promptTimer -= delta;
-        if (this.promptTimer <= 0) {
-          this.promptMessage = null;
+        this.hudSyncTimer += delta;
+        if (this.hudSyncTimer >= 0.05) {
+          this.hudSyncTimer = 0;
+          this.emitHud();
         }
       }
 
-      // Curfew PA Broadcast Cycle ("Giờ Giới Nghiêm")
-      if (!this.curfewActive) {
-        this.curfewCooldown -= delta;
-        if (this.curfewCooldown <= 0) {
-          this.curfewActive = true;
-          this.curfewTimer = 60.0;
-          this.sanity = Math.max(10, this.sanity - 8);
-          this.audio.playCurfewPaBroadcast();
-          this.setPrompt(I18N[this.language].prompts.curfewAlert, 5.8);
-          this.redrawPaperMap();
-        }
-      } else {
-        this.curfewTimer -= delta;
-        if (this.curfewTimer <= 0) {
-          this.curfewActive = false;
-          this.curfewCooldown = this.difficulty === 'nightmare' ? 120 : 155;
-          this.setPrompt(I18N[this.language].prompts.curfewEnded, 4.2);
-          this.redrawPaperMap();
-        }
-      }
-
-      const { sprinting, moving, speedMag } = this.updatePlayer(delta);
-      this.updateChunkStreaming();
-
-      const nextZone = getZoneAtWorld(this.playerPos.x, this.playerPos.z);
-      if (nextZone !== this.currentZone) {
-        this.currentZone = nextZone;
-        this.applyDifficultyAtmosphere();
-        this.setPrompt(I18N[this.language].prompts.zoneNames[nextZone], 3.0);
-      }
-
-      // Physical 3D Paper Map Raise/Lower + Live Player Position Update
-      const mapTarget = this.mapOpen ? 1 : 0;
-      this.mapOpenAmount = THREE.MathUtils.damp(this.mapOpenAmount, mapTarget, 12, delta);
-      if (this.mapOpen) {
-        this.mapRedrawTimer -= delta;
-        if (this.mapRedrawTimer <= 0) {
-          this.mapRedrawTimer = 0.45;
-          this.redrawPaperMap();
-        }
-      }
-      animatePaperMapRig(this.paperMapRig, this.mapOpenAmount, this.totalRuntime, moving);
-      this.updateFirstPersonHands(delta, speedMag, sprinting);
-
-      this.updateFlashlight(delta, sprinting);
-      this.currentFlicker = this.updateNearestCeilingLights(this.totalRuntime);
-      this.updateScavengingAndExit(delta);
-      this.updateGeneratorsAndDoors(delta);
-      this.updateDynamicObstacles(delta);
-
-      const eelDist = this.updateLeviathanEelAI(delta, moving);
-      const nurseDist = this.updateTwistedNurseAI(delta, sprinting, moving);
-      const sharkDist = this.updateCrimsonSharkAI(delta);
-      const minMonsterDist = Math.min(eelDist, nurseDist, sharkDist);
-
-      let minChaseDist = Infinity;
-      if (this.eelState === 'chase') minChaseDist = Math.min(minChaseDist, eelDist);
-      if (this.nurseState === 'chase') minChaseDist = Math.min(minChaseDist, nurseDist);
-      if (this.sharkState === 'breaching') minChaseDist = Math.min(minChaseDist, sharkDist);
-
-      const isChasing = minChaseDist < Infinity;
-      this.chaseProximity = isChasing ? Math.max(0, 1 - minChaseDist / 18) : 0;
-      this.chaseElectromagnetic = isChasing ? Math.max(0, 1 - minChaseDist / 12) : 0;
-
-      if (this.monsterGrazeCooldown > 0) {
-        this.monsterGrazeCooldown = Math.max(0, this.monsterGrazeCooldown - delta);
-      }
-      if (isChasing && minChaseDist < 2.6 && this.monsterGrazeCooldown <= 0) {
-        this.monsterGrazeCooldown = 2.6;
-        this.sanity = Math.max(10, this.sanity - 7);
-      }
-
-      this.updateParticles(delta);
-      this.updatePsychologicalEvents(delta, minMonsterDist, moving);
-      this.syncAudioListener();
-
-      const proximityIntensity = Math.max(0, 1 - minMonsterDist / 22);
-
-      // Safe warm light pool check (active light fixtures, lit generators, or burning flares)
-      let nearWarmLightPool = false;
-      for (let i = 0; i < this.lightFixtures.length; i++) {
-        const f = this.lightFixtures[i];
-        if (this.totalRuntime < f.disabledUntil) continue;
-        const dx = this.playerPos.x - f.x;
-        const dz = this.playerPos.z - f.z;
-        if (dx * dx + dz * dz <= 20.25) {
-          nearWarmLightPool = true;
-          break;
-        }
-      }
-      if (!nearWarmLightPool) {
-        for (let i = 0; i < this.generatorRigs.length; i++) {
-          const gen = this.generatorRigs[i];
-          if (!gen.lit) continue;
-          const dx = this.playerPos.x - gen.x;
-          const dz = this.playerPos.z - gen.z;
-          if (dx * dx + dz * dz <= 36) {
-            nearWarmLightPool = true;
-            break;
-          }
-        }
-      }
-      if (!nearWarmLightPool) {
-        for (let i = 0; i < this.activeLitFlares.length; i++) {
-          const flare = this.activeLitFlares[i];
-          const dx = this.playerPos.x - flare.x;
-          const dz = this.playerPos.z - flare.z;
-          if (dx * dx + dz * dz <= 49) {
-            nearWarmLightPool = true;
-            break;
-          }
-        }
-      }
-
-      // Shrinking Brain Integrity (100% down to 10%)
-      if (nearWarmLightPool && !isChasing && minMonsterDist > 12) {
-        this.sanity = Math.min(100, this.sanity + 1.65 * delta);
-      } else {
-        const darknessDrain = !this.flashlightOn && !nearWarmLightPool ? 0.95 : 0;
-        const chaseDrain = proximityIntensity * 4.8 + (isChasing ? 1.4 : 0);
-        const curfewDrain = this.curfewActive && !this.hidingInCover ? 0.75 : 0;
-        const totalDrain = darknessDrain + chaseDrain + curfewDrain;
-        if (totalDrain > 0) {
-          this.sanity = Math.max(10, this.sanity - totalDrain * delta);
-        } else if (!isChasing && minMonsterDist > 16) {
-          this.sanity = Math.min(100, this.sanity + 0.45 * delta);
-        }
-      }
-
-      const isOutdoor = this.currentZone === 'courtyard' || this.currentZone === 'gate';
-      this.audio.updateAmbience(
-        true,
-        this.currentFlicker,
-        proximityIntensity,
-        isChasing,
-        this.exhausted,
-        this.stamina < 22,
-        this.phantomDreadSwell,
-        this.sanity,
-        this.chaseProximity,
-        isOutdoor
-      );
-
-      const activeState: EntityAlertState = isChasing
-        ? 'chase'
-        : this.eelState === 'investigate' ||
-            this.nurseState === 'investigate' ||
-            this.sharkState === 'breach_windup'
-          ? 'investigate'
-          : 'patrol';
-      postDistortion = this.getDistortionLevel(minMonsterDist, activeState);
-      const sanityStress = Math.max(0, 1 - this.sanity / 100);
-      postPanic = Math.min(
-        1,
-        (sprinting ? 0.32 : 0) +
-          (this.exhausted ? 0.42 : 0) +
-          sanityStress * 0.55 +
-          proximityIntensity * 0.45
-      );
-      dangerPulse = isChasing
-        ? Math.max(0.2, postDistortion * 0.75)
-        : this.phantomFlickerTimer > 0
-          ? 0.6
-          : 0;
-
-      // Periodic 10s background Auto-Save
-      this.autoSaveTimer += delta;
-      if (this.autoSaveTimer >= 10) {
-        this.autoSaveTimer = 0;
-        this.saveProgress();
-      }
-
-      this.hudSyncTimer += delta;
-      if (this.wakeFadeTimer > 0 || this.hudSyncTimer >= 0.06) {
-        this.hudSyncTimer = 0;
-        this.emitHud();
-      }
-    } else if (this.phase === 'escaping') {
-      this.escapeTimer += delta;
-      this.elapsedSeconds += delta;
-
-      // Swing heavy iron gate leaves wide open into the night mist
-      if (this.mainGateRig) {
-        this.mainGateRig.gateLeftPivot.rotation.y = THREE.MathUtils.damp(
-          this.mainGateRig.gateLeftPivot.rotation.y,
-          -Math.PI * 0.56,
-          4.6,
-          delta
-        );
-        this.mainGateRig.gateRightPivot.rotation.y = THREE.MathUtils.damp(
-          this.mainGateRig.gateRightPivot.rotation.y,
-          Math.PI * 0.56,
-          4.6,
-          delta
-        );
-      }
-
-      const { sprinting, speedMag } = this.updatePlayer(delta, true);
-      this.updateChunkStreaming();
-      this.paperMapRig.root.visible = false;
-      this.updateFirstPersonHands(delta, speedMag, sprinting);
-      this.updateFlashlight(delta, sprinting);
-      this.currentFlicker = this.updateNearestCeilingLights(this.totalRuntime);
-      this.updateGeneratorsAndDoors(delta);
-      this.updateParticles(delta);
-
-      // Advance pursuing monsters behind player without jumpscaring during finale
-      const eelDist = this.updateLeviathanEelAI(delta, true);
-      const nurseDist = this.updateTwistedNurseAI(delta, sprinting, true);
-      const sharkDist = this.updateCrimsonSharkAI(delta);
-      const minMonsterDist = Math.min(eelDist, nurseDist, sharkDist);
-      this.chaseProximity = Math.max(0.25, 1 - minMonsterDist / 20);
-
-      this.syncAudioListener();
-      this.audio.updateAmbience(
-        true,
-        this.currentFlicker,
-        Math.max(0.35, 1 - minMonsterDist / 22),
-        true,
-        false,
-        false,
-        0.5,
-        this.sanity,
-        this.chaseProximity,
-        true
-      );
-
-      postDistortion = 0.25 + this.chaseProximity * 0.35;
-      postPanic = 0.45 + this.chaseProximity * 0.35;
-      dangerPulse = 0.35;
-
-      const crossedThreshold = this.playerPos.z > this.mazeData.exitWorldPos.z + 2.4;
-      if (crossedThreshold || this.escapeTimer > 3.2) {
-        this.escapeWhiteFade = Math.min(1, this.escapeWhiteFade + delta * 1.15);
-      }
-
-      this.hudSyncTimer += delta;
-      if (this.hudSyncTimer >= 0.03) {
-        this.hudSyncTimer = 0;
-        this.emitHud();
-      }
-
-      if (this.escapeWhiteFade >= 0.995 || this.escapeTimer >= 5.2) {
-        this.completeEscape();
-      }
-    } else if (this.phase === 'paused') {
-      this.audio.updateAmbience(false, 1, 0, false, false, false, 0, 100);
-    } else if (this.phase === 'jumpscare') {
-      this.paperMapRig.root.visible = false;
-      this.firstPersonHandsRig.root.visible = false;
-      this.updateJumpscare(delta);
-      const progress = Math.max(0, 2.5 - this.jumpscareTimer);
-      postDistortion = progress < 0.4 ? 0.35 : progress > 1.8 ? 1.8 : 1.0;
-      postPanic = progress < 0.4 ? 0.4 : 1.0;
-      dangerPulse = progress < 0.4 ? 0.0 : progress > 1.8 ? 1.0 : 0.75;
-
-      this.hudSyncTimer += delta;
-      if (this.hudSyncTimer >= 0.05) {
-        this.hudSyncTimer = 0;
-        this.emitHud();
-      }
+      void postDistortion;
+      void postPanic;
+      void dangerPulse;
+      this.renderer.render(this.scene, this.camera);
+    } catch (err) {
+      console.error('Frame render error:', err);
     }
 
-    this.renderer.render(this.scene, this.camera);
-
+    if (this.disposed || this.contextLost) return;
     if (this.isSoftwareGl) {
       this.afterDraw(this.tick);
     } else {
@@ -5969,9 +5812,12 @@ export class BackroomsEngine {
     window.removeEventListener('resize', this.handleResizeBound);
     window.removeEventListener('keydown', this.handleKeyDownBound);
     window.removeEventListener('keyup', this.handleKeyUpBound);
+    window.removeEventListener('mousemove', this.handleMouseMoveBound);
+    window.removeEventListener('mouseup', this.handleMouseUpBound);
     this.renderer.domElement.removeEventListener('mousedown', this.handleMouseDownBound);
     this.renderer.domElement.removeEventListener('contextmenu', this.handleContextMenuBound);
     document.removeEventListener('pointerlockchange', this.handlePointerLockChangeBound);
+    document.removeEventListener('pointerlockerror', this.handlePointerLockErrorBound);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLostBound);
     this.renderer.domElement.removeEventListener(
       'webglcontextrestored',
@@ -5979,7 +5825,6 @@ export class BackroomsEngine {
     );
 
     this.controls.dispose();
-    this.postProcessor?.dispose();
     this.envRenderTarget?.dispose();
     this.volumetricBeam.geometry.dispose();
     this.volumetricMat.dispose();

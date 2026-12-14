@@ -45,31 +45,6 @@ export interface PropCollider {
   isSoftCover?: boolean;
 }
 
-export interface LobbyMember {
-  id: string;
-  name: string;
-  isHost: boolean;
-  isReady: boolean;
-  isDowned?: boolean;
-}
-
-export interface RemotePlayerSync {
-  id: string;
-  name: string;
-  x: number;
-  y: number;
-  z: number;
-  yaw: number;
-  pitch: number;
-  crouching: boolean;
-  sprinting: boolean;
-  flashlightOn: boolean;
-  heldKind: string;
-  isDowned: boolean;
-  downedTimer: number;
-  voiceActive: boolean;
-}
-
 export interface GeneratorPlacement {
   index: number;
   x: number;
@@ -107,7 +82,6 @@ export interface HudSnapshot {
   language: Language;
   difficulty: DifficultyMode;
   graphicsQuality: GraphicsQuality;
-  rayTracing: boolean;
   transitionFade: number;
   escapeWhiteFade: number;
   itemsCollectedCount: number;
@@ -154,14 +128,4 @@ export interface HudSnapshot {
   sensitivity: number;
   isTouchDevice: boolean;
   touchControlsActive: boolean;
-  // Multiplayer & Co-op
-  coopLobbyOpen: boolean;
-  isMultiplayer: boolean;
-  roomCode: string | null;
-  coopMembers: LobbyMember[];
-  isDowned: boolean;
-  downedTimer: number;
-  reviveProgress: number;
-  isReviving: boolean;
-  proximityVoiceActive: boolean;
 }

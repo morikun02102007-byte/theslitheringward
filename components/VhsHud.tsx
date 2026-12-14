@@ -43,6 +43,8 @@ export default function VhsHud({ hud }: VhsHudProps) {
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
+      <div className="vhs-vignette absolute inset-0 opacity-75" />
+      <div className="studio-film-grain absolute inset-[-4%] opacity-[0.045]" />
       <div className="vhs-scanlines absolute inset-0 opacity-28" />
 
       {showHudOverlay && (

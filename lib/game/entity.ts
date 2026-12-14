@@ -601,6 +601,7 @@ export function createTwistedNurse(textures: ProceduralTextureSet): TwistedNurse
 
   const customSwayPivot = new THREE.Group();
   customGroup.add(customSwayPivot);
+  let rigDisposed = false;
 
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
@@ -882,33 +883,24 @@ export function createTwistedNurse(textures: ProceduralTextureSet): TwistedNurse
     tatteredHem,
     eyeMaterial,
     dispose: () => {
+      rigDisposed = true;
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
-      if (rig.customModel) {
-        rig.customModel.traverse((child) => {
-          if ((child as THREE.Mesh).isMesh) {
-            const mesh = child as THREE.Mesh;
-            mesh.geometry?.dispose();
-            if (mesh.material) {
-              const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-              mats.forEach((mat) => {
-                mat.dispose();
-                Object.values(mat).forEach((val) => {
-                  if (val && typeof val === 'object' && 'isTexture' in val && val.isTexture) {
-                    (val as THREE.Texture).dispose();
-                  }
-                });
-              });
-            }
-          }
-        });
+      if (rig.mixer) {
+        rig.mixer.stopAllAction();
+        rig.mixer = null;
       }
+      if (rig.customModel && rig.customModel.parent) {
+        rig.customModel.parent.remove(rig.customModel);
+        rig.customModel = null;
+      }
+      rig.isCustomLoaded = false;
     },
   };
 
   // Asynchronously load and configure custom 3D model with clean fallback
   loadCustomNurseModel().then((data) => {
-    if (!data) return;
+    if (!data || rigDisposed) return;
     try {
       const clonedScene = data.scene.clone(true);
 

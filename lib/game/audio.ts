@@ -40,81 +40,91 @@ export class BackroomsAudio {
 
   public unlock(): void {
     if (typeof window === 'undefined') return;
-    if (!this.ctx) {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
+    try {
+      if (!this.ctx) {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return;
 
-      this.ctx = new AudioCtx();
+        this.ctx = new AudioCtx();
 
-      const compressor = this.ctx.createDynamicsCompressor();
-      compressor.threshold.setValueAtTime(-14, this.ctx.currentTime);
-      compressor.knee.setValueAtTime(18, this.ctx.currentTime);
-      compressor.ratio.setValueAtTime(8, this.ctx.currentTime);
-      compressor.attack.setValueAtTime(0.005, this.ctx.currentTime);
-      compressor.release.setValueAtTime(0.2, this.ctx.currentTime);
-      this.compressor = compressor;
+        const compressor = this.ctx.createDynamicsCompressor();
+        compressor.threshold.setValueAtTime(-14, this.ctx.currentTime);
+        compressor.knee.setValueAtTime(18, this.ctx.currentTime);
+        compressor.ratio.setValueAtTime(8, this.ctx.currentTime);
+        compressor.attack.setValueAtTime(0.005, this.ctx.currentTime);
+        compressor.release.setValueAtTime(0.2, this.ctx.currentTime);
+        this.compressor = compressor;
 
-      this.muffleFilter = this.ctx.createBiquadFilter();
-      this.muffleFilter.type = 'lowpass';
-      this.muffleFilter.frequency.setValueAtTime(20000, this.ctx.currentTime);
-      this.muffleFilter.Q.setValueAtTime(0.7, this.ctx.currentTime);
+        this.muffleFilter = this.ctx.createBiquadFilter();
+        this.muffleFilter.type = 'lowpass';
+        this.muffleFilter.frequency.setValueAtTime(20000, this.ctx.currentTime);
+        this.muffleFilter.Q.setValueAtTime(0.7, this.ctx.currentTime);
 
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.setValueAtTime(this.muted ? 0 : 0.88, this.ctx.currentTime);
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.setValueAtTime(this.muted ? 0 : 0.88, this.ctx.currentTime);
 
-      compressor.connect(this.muffleFilter);
-      this.muffleFilter.connect(this.masterGain);
-      this.masterGain.connect(this.ctx.destination);
+        compressor.connect(this.muffleFilter);
+        this.muffleFilter.connect(this.masterGain);
+        this.masterGain.connect(this.ctx.destination);
 
-      this.ambienceDuckGain = this.ctx.createGain();
-      this.ambienceDuckGain.gain.setValueAtTime(1.0, this.ctx.currentTime);
-      this.ambienceDuckGain.connect(compressor);
+        this.ambienceDuckGain = this.ctx.createGain();
+        this.ambienceDuckGain.gain.setValueAtTime(1.0, this.ctx.currentTime);
+        this.ambienceDuckGain.connect(compressor);
 
-      // Lightweight procedural tiled-hospital slap-echo / early reflection impulse
-      try {
-        const irLen = Math.floor(this.ctx.sampleRate * 0.42);
-        const irBuf = this.ctx.createBuffer(2, irLen, this.ctx.sampleRate);
-        for (let ch = 0; ch < 2; ch++) {
-          const data = irBuf.getChannelData(ch);
-          for (let i = 0; i < irLen; i++) {
-            const t = i / irLen;
-            const decay = Math.pow(1 - t, 2.75);
-            const earlyTap = i === Math.floor(irLen * 0.09) || i === Math.floor(irLen * 0.21) ? 0.5 : 0;
-            data[i] = ((Math.random() * 2 - 1) * 0.38 + earlyTap) * decay;
+        // Lightweight procedural tiled-hospital slap-echo / early reflection impulse
+        try {
+          const irLen = Math.floor(this.ctx.sampleRate * 0.42);
+          const irBuf = this.ctx.createBuffer(2, irLen, this.ctx.sampleRate);
+          for (let ch = 0; ch < 2; ch++) {
+            const data = irBuf.getChannelData(ch);
+            for (let i = 0; i < irLen; i++) {
+              const t = i / irLen;
+              const decay = Math.pow(1 - t, 2.75);
+              const earlyTap =
+                i === Math.floor(irLen * 0.09) || i === Math.floor(irLen * 0.21) ? 0.5 : 0;
+              data[i] = ((Math.random() * 2 - 1) * 0.38 + earlyTap) * decay;
+            }
           }
+          this.indoorReverbNode = this.ctx.createConvolver();
+          this.indoorReverbNode.buffer = irBuf;
+          this.indoorReverbSendGain = this.ctx.createGain();
+          this.indoorReverbSendGain.gain.setValueAtTime(0.24, this.ctx.currentTime);
+          this.indoorReverbSendGain.connect(this.indoorReverbNode);
+          this.indoorReverbNode.connect(compressor);
+        } catch {
+          this.indoorReverbNode = null;
+          this.indoorReverbSendGain = null;
         }
-        this.indoorReverbNode = this.ctx.createConvolver();
-        this.indoorReverbNode.buffer = irBuf;
-        this.indoorReverbSendGain = this.ctx.createGain();
-        this.indoorReverbSendGain.gain.setValueAtTime(0.24, this.ctx.currentTime);
-        this.indoorReverbSendGain.connect(this.indoorReverbNode);
-        this.indoorReverbNode.connect(compressor);
-      } catch {
-        this.indoorReverbNode = null;
-        this.indoorReverbSendGain = null;
+
+        this.createNoiseBuffer();
+        this.setupAmbience(this.ambienceDuckGain);
       }
 
-      this.createNoiseBuffer();
-      this.setupAmbience(this.ambienceDuckGain);
-    }
-
-    if (this.ctx && this.ctx.state === 'suspended') {
-      void this.ctx.resume();
-    }
-
-    // iOS Safari unlock: schedule a silent 1-sample buffer on user gesture
-    if (this.ctx) {
-      try {
-        const silent = this.ctx.createBuffer(1, 1, 22050);
-        const src = this.ctx.createBufferSource();
-        src.buffer = silent;
-        src.connect(this.ctx.destination);
-        src.start(0);
-      } catch {
-        // Ignore if context is already active or closed
+      if (this.ctx && this.ctx.state === 'suspended') {
+        const resumePromise = this.ctx.resume();
+        if (resumePromise && typeof resumePromise.catch === 'function') {
+          resumePromise.catch(() => {
+            // Audio resume can wait for a subsequent user gesture without breaking gameplay
+          });
+        }
       }
+
+      // iOS Safari unlock: schedule a silent 1-sample buffer on user gesture
+      if (this.ctx) {
+        try {
+          const silent = this.ctx.createBuffer(1, 1, 22050);
+          const src = this.ctx.createBufferSource();
+          src.buffer = silent;
+          src.connect(this.ctx.destination);
+          src.start(0);
+        } catch {
+          // Ignore if context is already active or closed
+        }
+      }
+    } catch {
+      // Never block gameplay entry if Web Audio fails to initialize
     }
   }
 
@@ -2422,123 +2432,6 @@ export class BackroomsAudio {
       pad.connect(lp).connect(pG).connect(this.compressor);
       pad.start(now + 0.4);
       pad.stop(now + 4.5);
-    });
-  }
-
-  public createPeerVoicePanner(stream: MediaStream): {
-    setPosition: (x: number, y: number, z: number, occluded: boolean) => void;
-    dispose: () => void;
-  } | null {
-    if (!this.ctx || !this.compressor) return null;
-    try {
-      const source = this.ctx.createMediaStreamSource(stream);
-      const panner = this.ctx.createPanner();
-      panner.panningModel = 'HRTF';
-      panner.distanceModel = 'inverse';
-      panner.refDistance = 2.0;
-      panner.maxDistance = 26.0;
-      panner.rolloffFactor = 1.25;
-
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(16000, this.ctx.currentTime);
-      filter.Q.setValueAtTime(0.7, this.ctx.currentTime);
-
-      const gain = this.ctx.createGain();
-      gain.gain.setValueAtTime(1.0, this.ctx.currentTime);
-
-      source.connect(filter).connect(gain).connect(panner).connect(this.compressor);
-
-      return {
-        setPosition: (x: number, y: number, z: number, occluded: boolean) => {
-          if (!this.ctx) return;
-          const now = this.ctx.currentTime;
-          if (panner.positionX) {
-            panner.positionX.setTargetAtTime(x, now, 0.05);
-            panner.positionY.setTargetAtTime(y, now, 0.05);
-            panner.positionZ.setTargetAtTime(z, now, 0.05);
-          } else {
-            panner.setPosition(x, y, z);
-          }
-          filter.frequency.setTargetAtTime(occluded ? 480 : 16000, now, 0.1);
-          gain.gain.setTargetAtTime(occluded ? 0.45 : 1.0, now, 0.1);
-        },
-        dispose: () => {
-          try {
-            source.disconnect();
-            filter.disconnect();
-            gain.disconnect();
-            panner.disconnect();
-          } catch {
-            // Ignore disconnect errors
-          }
-        },
-      };
-    } catch {
-      return null;
-    }
-  }
-
-  public playDownedScream(): void {
-    if (!this.ctx || !this.compressor || this.muted) return;
-    const now = this.ctx.currentTime;
-    this.triggerDucking(0.25, 0.6, 0.8);
-
-    // Dissonant sub boom + agonizing gasp
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(180, now);
-    osc.frequency.exponentialRampToValueAtTime(45, now + 0.6);
-
-    const bp = this.ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(420, now);
-    bp.Q.setValueAtTime(2.2, now);
-
-    g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.38, now + 0.04);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
-
-    osc.connect(bp).connect(g).connect(this.compressor);
-    osc.start(now);
-    osc.stop(now + 0.75);
-  }
-
-  public playReviveProgress(rate: number): void {
-    if (!this.ctx || !this.compressor || this.muted) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(220 + rate * 320, now);
-
-    g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.09, now + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-
-    osc.connect(g).connect(this.compressor);
-    osc.start(now);
-    osc.stop(now + 0.14);
-  }
-
-  public playReviveSuccess(): void {
-    if (!this.ctx || !this.compressor || this.muted) return;
-    const now = this.ctx.currentTime;
-    [329.63, 440.0, 659.25].forEach((freq, idx) => {
-      if (!this.ctx || !this.compressor) return;
-      const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.06);
-
-      g.gain.setValueAtTime(0.001, now + idx * 0.06);
-      g.gain.linearRampToValueAtTime(0.16, now + idx * 0.06 + 0.03);
-      g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.06 + 0.45);
-
-      osc.connect(g).connect(this.compressor);
-      osc.start(now + idx * 0.06);
-      osc.stop(now + idx * 0.06 + 0.5);
     });
   }
 
