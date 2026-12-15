@@ -4303,12 +4303,14 @@ export class BackroomsEngine {
     }
   }
 
-  private alertEelToSound(x: number, z: number, range: number): void {
+  private alertEelToSound(x: number, z: number, range: number, highAlert = false): void {
     const d = Math.hypot(x - this.eelPos.x, z - this.eelPos.z);
     if (d <= range && this.eelState !== 'chase') {
+      const targetShift = Math.hypot(this.eelTarget.x - x, this.eelTarget.z - z);
+      if (this.eelState === 'investigate' && targetShift < 1.2) return;
       this.eelState = 'investigate';
       this.eelTarget = { x, z };
-      this.eelInvestigateTimer = 6.5;
+      this.eelInvestigateTimer = highAlert ? 7.2 : 6.5;
       this.eelPathTimer = 0;
     }
   }
@@ -4451,7 +4453,11 @@ export class BackroomsEngine {
     return { x: px, z: pz };
   }
 
-  private updateLeviathanEelAI(delta: number, playerMoving: boolean): number {
+  private updateLeviathanEelAI(
+    delta: number,
+    playerMoving: boolean,
+    playerSprinting: boolean
+  ): number {
     const ex = this.eelPos.x;
     const ez = this.eelPos.z;
     const px = this.playerPos.x;
@@ -4500,6 +4506,9 @@ export class BackroomsEngine {
     if (this.crouching && !this.flashlightOn) {
       sightRange = (!playerMoving ? 4.8 : 7.5) * (nightmare ? 1.2 : 1.0);
     }
+    const hearingRange =
+      (playerSprinting ? 22 : this.crouching ? 2.2 : playerMoving ? 7.2 : 0) *
+      (nightmare ? 1.25 : 1.0);
 
     if (isFleeing) {
       this.eelState = 'patrol';
@@ -4525,6 +4534,8 @@ export class BackroomsEngine {
       this.eelChaseMemoryTimer =
         (this.crouching && !this.flashlightOn ? 2.4 : 6.0) + (nightmare ? 1.8 : 0);
       this.eelPeekTimer = 0;
+    } else if (!this.hidingInCover && playerMoving && dist < hearingRange) {
+      this.alertEelToSound(px, pz, hearingRange, playerSprinting && !this.crouching);
     } else if (this.eelState === 'chase') {
       const decayMult = this.crouching && !this.flashlightOn && !playerMoving ? 2.6 : 1.0;
       this.eelChaseMemoryTimer -= delta * decayMult;
@@ -6568,7 +6579,7 @@ export class BackroomsEngine {
         this.updateGeneratorsAndDoors(delta);
         this.updateDynamicObstacles(delta);
 
-        const eelDist = this.updateLeviathanEelAI(delta, moving);
+        const eelDist = this.updateLeviathanEelAI(delta, moving, sprinting);
         const centipedeDist = this.updateHospitalCentipedeAI(delta, sprinting, moving);
         const sharkDist = this.updateCrimsonSharkAI(delta);
         const minMonsterDist = Math.min(eelDist, centipedeDist, sharkDist);
@@ -6725,7 +6736,7 @@ export class BackroomsEngine {
         this.updateParticles(delta);
 
         // Advance pursuing monsters behind player without jumpscaring during finale
-        const eelDist = this.updateLeviathanEelAI(delta, true);
+        const eelDist = this.updateLeviathanEelAI(delta, true, false);
         const centipedeDist = this.updateHospitalCentipedeAI(delta, sprinting, true);
         const sharkDist = this.updateCrimsonSharkAI(delta);
         const minMonsterDist = Math.min(eelDist, centipedeDist, sharkDist);
