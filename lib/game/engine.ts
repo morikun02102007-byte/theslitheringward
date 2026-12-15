@@ -863,7 +863,7 @@ export class BackroomsEngine {
       new THREE.BufferAttribute(this.waterSplashPositions, 3)
     );
     this.waterSplashMat = new THREE.PointsMaterial({
-      map: this.textures.dustSprite,
+      map: this.textures.dustSpriteMap,
       color: 0xe6f8ff,
       size: 0.16,
       transparent: true,
@@ -6261,6 +6261,9 @@ export class BackroomsEngine {
       entityState: activeState,
       distortionLevel: this.getDistortionLevel(minDistance, activeState),
       sanity: this.sanity,
+      bleeding: this.bleeding,
+      piranhaFrenzy: this.piranhaFrenzy,
+      piranhaBiteIntensity: this.piranhaBiteIntensity,
       killedBy: this.killedBy,
       promptMessage: this.promptMessage,
       bestTimeSeconds: this.bestTimeSeconds,

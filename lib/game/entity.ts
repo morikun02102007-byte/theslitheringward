@@ -531,6 +531,16 @@ export function animateLeviathanEel(
   // Point head eyes smoothly toward player camera
   rig.headGroup.lookAt(playerWorldX, playerWorldY, playerWorldZ);
 
+  // Patch monster concept: the silhouette briefly inflates before a lunge,
+  // making the creature feel closer than the player expects.
+  const eelStartle = isBursting
+    ? Math.max(0, Math.sin(elapsed * 29))
+    : isChasing
+      ? Math.max(0, Math.sin(elapsed * 17 + 0.8)) * 0.42
+      : 0;
+  rig.headGroup.scale.set(1 + eelStartle * 0.08, 1 + eelStartle * 0.14, 1 + eelStartle * 0.08);
+  rig.pupilMaterial.color.setHex(isBursting ? 0xfff4f4 : isChasing ? 0xff1744 : 0xb8f4ff);
+
   // Unhinge jaw grotesquely wide when chasing or bursting
   const jawTarget = isAggroFreezing
     ? 1.05 + Math.sin(elapsed * 34) * 0.12
@@ -1181,12 +1191,22 @@ export function animateHospitalCentipede(
     // Clamp pitch/yaw so neck twists organically up to ~68 degrees toward player
     const localYaw = Math.max(-1.15, Math.min(1.15, Math.atan2(_cpLook.x, _cpLook.z)));
     const localPitch = Math.max(-0.95, Math.min(0.95, -Math.asin(Math.max(-0.95, Math.min(0.95, _cpLook.y)))));
-    const uncannyTilt = Math.sin(elapsed * 2.4) * 0.16 + (isChasing ? Math.sin(elapsed * 26) * 0.08 : 0);
+    const uncannyTilt =
+      Math.sin(elapsed * 2.4) * 0.16 +
+      (isChasing ? Math.sin(elapsed * 26) * 0.08 : 0) +
+      (isChasing ? Math.max(0, Math.sin(elapsed * 18.5)) * 0.12 : 0);
 
     rig.headPivot.rotation.set(localPitch, localYaw, uncannyTilt);
   } else {
     rig.headPivot.rotation.set(-0.1, Math.sin(elapsed * 1.8) * 0.25, Math.sin(elapsed * 2.2) * 0.12);
   }
+
+  const centipedeStartle = isChasing
+    ? Math.max(0, Math.sin(elapsed * 21 - 0.35)) * 0.1
+    : crouchedUnderBed
+      ? Math.max(0, Math.sin(elapsed * 13)) * 0.04
+      : 0;
+  rig.headPivot.scale.set(1 + centipedeStartle, 1 + centipedeStartle * 1.4, 1 + centipedeStartle);
 
   // 4. Twitching mandibles beneath chin & sweeping antennae + rear cerci
   const chitterSpeed = isChasing ? 32 : crouchedUnderBed ? 18 : 11;
@@ -1770,6 +1790,9 @@ export function animateCrimsonShark(
 
   // Unblinking human head locks onto player + violent jaw snap when breaching
   rig.headGroup.lookAt(playerWorldX, playerWorldY, playerWorldZ);
+  const sharkStartle = isBreaching ? Math.max(0, Math.sin(elapsed * 25)) : 0;
+  rig.headGroup.scale.set(1 + sharkStartle * 0.11, 1 + sharkStartle * 0.16, 1 + sharkStartle * 0.11);
+  rig.pupilMaterial.color.setHex(isBreaching ? 0xff2038 : 0xd7f7ff);
   const jawTarget = isBreaching
     ? 0.72 + Math.abs(Math.sin(elapsed * 22)) * 0.38
     : 0.12 + Math.sin(elapsed * 2.8) * 0.04;
@@ -2419,10 +2442,11 @@ export function updatePiranhaSwarmInstance(
   tailAmp: number
 ): void {
   const dartYaw = Math.sin(swimPhase) * (tailAmp * 0.48);
+  const swarmStartle = 1 + Math.max(0, Math.sin(swimPhase * 1.7 + index * 0.35)) * 0.08 * tailAmp;
   _swarmPos.set(x, y, z);
   _swarmEuler.set(pitch, yaw + dartYaw, roll, 'YXZ');
   _swarmQuat.setFromEuler(_swarmEuler);
-  _swarmScale.setScalar(scale);
+  _swarmScale.setScalar(scale * swarmStartle);
   _swarmMat.compose(_swarmPos, _swarmQuat, _swarmScale);
   rig.mesh.setMatrixAt(index, _swarmMat);
   rig.swimStateAttr.setXY(index, swimPhase, tailAmp);
@@ -3014,4 +3038,3 @@ export function animateFirstPersonHandsRig(
     -0.06 + sprintBlend * 0.32 - swayX * 0.18
   );
 }
-
