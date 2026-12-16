@@ -63,7 +63,7 @@ export class BackroomsAudio {
         this.muffleFilter.Q.setValueAtTime(0.7, this.ctx.currentTime);
 
         this.masterGain = this.ctx.createGain();
-        this.masterGain.gain.setValueAtTime(this.muted ? 0 : 0.88, this.ctx.currentTime);
+        this.masterGain.gain.setValueAtTime(this.muted ? 0 : 0.45, this.ctx.currentTime);
 
         compressor.connect(this.muffleFilter);
         this.muffleFilter.connect(this.masterGain);
@@ -90,7 +90,7 @@ export class BackroomsAudio {
           this.indoorReverbNode = this.ctx.createConvolver();
           this.indoorReverbNode.buffer = irBuf;
           this.indoorReverbSendGain = this.ctx.createGain();
-          this.indoorReverbSendGain.gain.setValueAtTime(0.24, this.ctx.currentTime);
+          this.indoorReverbSendGain.gain.setValueAtTime(0.18, this.ctx.currentTime);
           this.indoorReverbSendGain.connect(this.indoorReverbNode);
           this.indoorReverbNode.connect(compressor);
         } catch {
@@ -134,8 +134,15 @@ export class BackroomsAudio {
     const length = sampleRate * 2;
     const buffer = this.ctx.createBuffer(1, length, sampleRate);
     const data = buffer.getChannelData(0);
+    // 1800 Hz 1-pole low-pass filter so white-noise effects sound warm and atmospheric
+    const rc = 1 / (2 * Math.PI * 1800);
+    const dt = 1 / sampleRate;
+    const alpha = dt / (rc + dt);
+    let lastOut = 0;
     for (let i = 0; i < length; i++) {
-      data[i] = Math.random() * 2 - 1;
+      const white = Math.random() * 2 - 1;
+      lastOut = lastOut + alpha * (white - lastOut);
+      data[i] = Math.max(-1, Math.min(1, lastOut * 1.65));
     }
     this.noiseBuffer = buffer;
   }
@@ -382,7 +389,7 @@ export class BackroomsAudio {
   public setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.ctx && this.masterGain) {
-      const target = muted ? 0 : this.inventoryMuffled ? 0.44 : 0.88;
+      const target = muted ? 0 : this.inventoryMuffled ? 0.22 : 0.45;
       this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.04);
     }
   }
@@ -397,7 +404,7 @@ export class BackroomsAudio {
       this.muffleFilter.Q.setTargetAtTime(muffled ? 2.4 : 0.7, now, 0.08);
     }
     if (this.masterGain) {
-      const target = this.muted ? 0 : muffled ? 0.44 : 0.88;
+      const target = this.muted ? 0 : muffled ? 0.22 : 0.45;
       this.masterGain.gain.setTargetAtTime(target, now, 0.08);
     }
   }
@@ -442,21 +449,21 @@ export class BackroomsAudio {
 
     // Crossfade indoor cold hospital ventilation vs. open misty pine courtyard wind
     const targetVent = isOutdoor
-      ? 0.015
+      ? 0.008
       : chasing
-        ? 0.025
-        : 0.12 + (1 - flickerFactor) * 0.03;
+        ? 0.015
+        : 0.055 + (1 - flickerFactor) * 0.015;
     this.ventGain.gain.setTargetAtTime(targetVent, now, 0.18);
     if (this.outdoorWindGain) {
-      const targetWind = isOutdoor ? (chasing ? 0.05 : 0.14 + Math.sin(now * 0.4) * 0.025) : 0.008;
+      const targetWind = isOutdoor ? (chasing ? 0.025 : 0.065 + Math.sin(now * 0.4) * 0.012) : 0.004;
       this.outdoorWindGain.gain.setTargetAtTime(targetWind, now, 0.25);
     }
 
     // Subtle VHS / tape interference as Entity or dread intensifies
     const sanityFactor = Math.max(0, 1 - sanity / 100);
     const targetStatic =
-      Math.pow(proximityIntensity, 1.45) * (chasing ? 0.32 : 0.13) +
-      sanityFactor * 0.045;
+      Math.pow(proximityIntensity, 1.45) * (chasing ? 0.16 : 0.065) +
+      sanityFactor * 0.022;
     this.staticGain.gain.setTargetAtTime(targetStatic, now, 0.08);
     if (this.staticFilter) {
       this.staticFilter.frequency.setTargetAtTime(1400 + proximityIntensity * 2200, now, 0.1);
@@ -552,9 +559,9 @@ export class BackroomsAudio {
       return;
     }
 
-    this.menuDroneGain.gain.setTargetAtTime(0.16, now, 0.65);
-    this.ventGain.gain.setTargetAtTime(0.075, now, 0.45);
-    this.infraGain.gain.setTargetAtTime(0.06, now, 0.55);
+    this.menuDroneGain.gain.setTargetAtTime(0.08, now, 0.65);
+    this.ventGain.gain.setTargetAtTime(0.036, now, 0.45);
+    this.infraGain.gain.setTargetAtTime(0.032, now, 0.55);
 
     // Faint distant hospital ECG pulse on the menu
     if (now >= this.nextMenuEcgTime) {
@@ -1318,7 +1325,7 @@ export class BackroomsAudio {
     thump.frequency.setValueAtTime(baseFreq + Math.random() * 18, now);
     thump.frequency.exponentialRampToValueAtTime(42, now + 0.065);
 
-    thumpGain.gain.setValueAtTime((sprinting ? 0.14 : 0.08) * crouchScale, now);
+    thumpGain.gain.setValueAtTime((sprinting ? 0.07 : 0.04) * crouchScale, now);
     thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
 
     thump.connect(thumpGain).connect(this.compressor);
@@ -1332,8 +1339,8 @@ export class BackroomsAudio {
     filter.frequency.value = inWater ? (sprinting ? 1750 : 1220) : sprinting ? 1350 : 960;
     filter.Q.value = inWater ? 0.85 : 1.2;
     const scuffGain = this.ctx.createGain();
-    const waterScale = inWater ? (sprinting ? 2.4 : 1.55) : 1.0;
-    scuffGain.gain.setValueAtTime((sprinting ? 0.065 : 0.032) * crouchScale * waterScale, now);
+    const waterScale = inWater ? (sprinting ? 2.1 : 1.35) : 1.0;
+    scuffGain.gain.setValueAtTime((sprinting ? 0.032 : 0.016) * crouchScale * waterScale, now);
     scuffGain.gain.exponentialRampToValueAtTime(0.001, now + (inWater ? 0.16 : 0.07));
 
     scuff.connect(filter).connect(scuffGain).connect(this.compressor);

@@ -47,6 +47,27 @@ export default function VhsHud({ hud }: VhsHudProps) {
       <div className="studio-film-grain absolute inset-[-4%] opacity-[0.045]" />
       <div className="vhs-scanlines absolute inset-0 opacity-28" />
 
+      {hud.phase === 'playing' && (hud.piranhaFrenzy || hud.piranhaBiteIntensity > 0.04 || hud.bleeding) && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-10 transition-opacity duration-200"
+          style={{
+            opacity: hud.piranhaFrenzy
+              ? Math.min(0.95, 0.45 + hud.piranhaBiteIntensity * 0.5)
+              : 0.32,
+          }}
+        >
+          <div className="absolute inset-x-0 bottom-0 h-[36vh] bg-[radial-gradient(ellipse_at_50%_100%,rgba(165,10,18,0.62)_0%,rgba(110,4,10,0.34)_52%,transparent_82%)]" />
+          {hud.piranhaFrenzy && (
+            <>
+              <div className="absolute bottom-[4%] left-[12%] w-24 h-24 rounded-full bg-[radial-gradient(circle,rgba(190,14,22,0.8)_0%,transparent_70%)]" />
+              <div className="absolute bottom-[6%] right-[14%] w-28 h-24 rounded-full bg-[radial-gradient(circle,rgba(180,10,20,0.78)_0%,transparent_70%)]" />
+              <div className="absolute bottom-[2%] left-[44%] w-32 h-20 rounded-full bg-[radial-gradient(circle,rgba(160,8,16,0.72)_0%,transparent_72%)]" />
+            </>
+          )}
+        </div>
+      )}
+
       {hud.phase === 'jumpscare' && hud.killedBy === 'centipede' && (
         <div
           aria-hidden="true"

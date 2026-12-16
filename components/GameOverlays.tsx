@@ -86,9 +86,9 @@ export default function GameOverlays({
       onKeyDown={() => {
         if (isMenuOrStarting) onUnlockMenuAudio();
       }}
-      className={`fixed inset-0 z-20 ${
+      className={`fixed inset-0 z-20 overflow-y-auto ${
         isMenuOrStarting
-          ? 'flex flex-col justify-between p-5 sm:p-10 lg:p-14 bg-gradient-to-r from-[#040709]/92 via-[#040709]/52 to-transparent'
+          ? 'flex flex-col justify-between p-3 sm:p-6 lg:p-10 bg-gradient-to-r from-[#040709]/95 via-[#040709]/65 to-transparent'
           : 'flex items-center justify-center p-4 sm:p-8 bg-[#050809]/84 backdrop-blur-[2px]'
       }`}
       style={{ touchAction: 'auto' }}
@@ -99,24 +99,24 @@ export default function GameOverlays({
           initial={{ opacity: 0 }}
           animate={{ opacity: hud.phase === 'starting' ? 0 : 1 }}
           transition={{ duration: hud.phase === 'starting' ? 0.55 : 0.4, ease: [0.16, 1, 0.3, 1] }}
-          className={`relative w-full h-full flex flex-col justify-between ${
+          className={`relative w-full min-h-full flex flex-col justify-between gap-2 sm:gap-5 ${
             hud.phase === 'starting' ? 'pointer-events-none' : ''
           }`}
         >
           {/* Top Bar: Archive Tag (Left) + Headphones, Language [VN/EN], & Audio (Right) */}
-          <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4">
-            <div className="space-y-1">
-              <div className="font-mono text-[11px] tracking-[0.22em] text-[#8ab4c2]/80 uppercase vhs-menu-flicker">
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4 shrink-0">
+            <div className="space-y-0.5">
+              <div className="font-mono text-[10px] sm:text-[11px] tracking-[0.22em] text-[#8ab4c2]/80 uppercase vhs-menu-flicker">
                 {t.menu.archiveTag}
               </div>
               {hud.bestTimeSeconds !== null && (
-                <div className="font-mono text-[11px] tracking-[0.18em] text-emerald-400/90 tabular-nums uppercase">
+                <div className="font-mono text-[10px] sm:text-[11px] tracking-[0.18em] text-emerald-400/90 tabular-nums uppercase">
                   {t.menu.fastestEscape} · {formatTimecode(hud.bestTimeSeconds)}
                 </div>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <div className="hidden md:flex items-center gap-2 font-mono text-[10px] lg:text-[11px] tracking-[0.16em] text-[#d8e6ea]/75 uppercase mr-1">
                 <Headphones className="w-3.5 h-3.5 text-amber-400/85 shrink-0" aria-hidden="true" />
                 <span>{t.menu.headphones}</span>
@@ -126,7 +126,7 @@ export default function GameOverlays({
                 type="button"
                 onMouseEnter={onUiHover}
                 onClick={onToggleLanguage}
-                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#090e12]/65 hover:bg-[#0f171d]/85 border border-[#d8f3ff]/18 hover:border-cyan-300/45 text-[#d8e6ea] font-mono text-[11px] tracking-[0.16em] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[36px] sm:min-h-[40px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 bg-[#090e12]/65 hover:bg-[#0f171d]/85 border border-[#d8f3ff]/18 hover:border-cyan-300/45 text-[#d8e6ea] font-mono text-[10px] sm:text-[11px] tracking-[0.16em] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 aria-label="Switch language VN / EN"
               >
                 <Languages className="w-3.5 h-3.5 text-cyan-300/85" aria-hidden="true" />
@@ -145,7 +145,7 @@ export default function GameOverlays({
                 type="button"
                 onMouseEnter={onUiHover}
                 onClick={onToggleMute}
-                className="min-h-[40px] inline-flex items-center gap-2 px-3 py-1.5 bg-[#090e12]/65 hover:bg-[#0f171d]/85 border border-[#d8f3ff]/18 hover:border-[#d8f3ff]/45 text-[#d8e6ea] font-mono text-[11px] tracking-[0.15em] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[36px] sm:min-h-[40px] inline-flex items-center gap-2 px-2.5 sm:px-3 py-1 bg-[#090e12]/65 hover:bg-[#0f171d]/85 border border-[#d8f3ff]/18 hover:border-[#d8f3ff]/45 text-[#d8e6ea] font-mono text-[10px] sm:text-[11px] tracking-[0.15em] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 aria-label={hud.muted ? t.menu.audioOff : t.menu.audioOn}
               >
                 {hud.muted ? (
@@ -164,42 +164,42 @@ export default function GameOverlays({
           </div>
 
           {/* Left-Aligned Title & Horror Menu Stack */}
-          <div className="my-auto max-w-2xl space-y-6 sm:space-y-8 py-4 sm:py-6">
-            <div className="space-y-2">
-              <h1 className="font-display text-4xl sm:text-6xl lg:text-[4.25rem] font-bold tracking-[0.04em] leading-[0.98] text-[#ebeef0] uppercase horror-title-glitch text-balance">
+          <div className="my-auto max-w-2xl space-y-2 sm:space-y-4 py-1 sm:py-3">
+            <div className="space-y-0.5 sm:space-y-1">
+              <h1 className="font-display text-[clamp(1.75rem,4.2vw,3.75rem)] font-bold tracking-[0.04em] leading-[0.98] text-[#ebeef0] uppercase horror-title-glitch text-balance">
                 {t.menu.mainTitle}
               </h1>
-              <div className="font-mono text-[11px] sm:text-xs tracking-[0.34em] text-[#8ab4c2]/75 uppercase">
+              <div className="font-mono text-[9px] sm:text-[11px] tracking-[0.26em] text-[#8ab4c2]/75 uppercase">
                 {t.menu.subTitleTag}
               </div>
-              <p className="pt-1 font-mono text-xs sm:text-sm tracking-[0.2em] text-[#b4c8ce]/85 uppercase">
+              <p className="font-mono text-[10px] sm:text-xs tracking-[0.16em] text-[#b4c8ce]/85 uppercase">
                 {t.menu.tagline}
               </p>
             </div>
 
             {hud.touchControlsActive && isPortraitMobile && (
-              <div className="inline-flex items-center gap-2 px-3 py-2 bg-[#0b1316]/85 border border-amber-400/30 font-mono text-[11px] tracking-wider text-amber-200/90">
+              <div className="inline-flex items-center gap-2 px-2.5 py-1.5 bg-[#0b1316]/85 border border-amber-400/30 font-mono text-[10px] sm:text-[11px] tracking-wider text-amber-200/90">
                 <RotateCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>{t.menu.portraitHint}</span>
               </div>
             )}
 
-            <nav aria-label="Menu chính" className="flex flex-col items-start gap-1.5 sm:gap-2">
+            <nav aria-label="Menu chính" className="flex flex-col items-start gap-1 sm:gap-2 w-full max-w-md">
               {/* 0. TIẾP TỤC / CONTINUE (if auto-save exists) */}
               {hud.hasSavedGame && (
                 <button
                   type="button"
                   onMouseEnter={onUiHover}
                   onClick={onContinue}
-                  className="group relative w-full max-w-md min-h-[52px] flex items-center justify-between gap-3 px-4 py-3 bg-[#091512]/72 hover:bg-[#0e221b]/88 border border-emerald-400/35 hover:border-emerald-300/75 text-left transition-all duration-150 cursor-pointer"
+                  className="group relative w-full min-h-[44px] sm:min-h-[52px] flex items-center justify-between gap-3 px-3.5 sm:px-4 py-2 sm:py-2.5 bg-[#091512]/72 hover:bg-[#0e221b]/88 border border-emerald-400/35 hover:border-emerald-300/75 text-left transition-all duration-150 cursor-pointer"
                 >
-                  <span className="flex items-center gap-3">
-                    <span className="w-2.5 group-hover:w-5 h-[2px] bg-emerald-400 transition-all duration-150" />
+                  <span className="flex items-center gap-2.5 sm:gap-3">
+                    <span className="w-2.5 group-hover:w-4 h-[2px] bg-emerald-400 transition-all duration-150" />
                     <span className="flex flex-col">
-                      <span className="font-display text-xl sm:text-2xl font-bold tracking-[0.12em] text-emerald-100 group-hover:text-white uppercase">
+                      <span className="font-display text-lg sm:text-2xl font-bold tracking-[0.12em] text-emerald-100 group-hover:text-white uppercase">
                         {t.menu.continueGame}
                       </span>
-                      <span className="font-mono text-[10px] tracking-[0.14em] text-emerald-300/80 uppercase">
+                      <span className="font-mono text-[9px] sm:text-[10px] tracking-[0.14em] text-emerald-300/80 uppercase">
                         {t.menu.savedProgress(
                           hud.savedGeneratorsLit,
                           hud.totalGenerators,
@@ -220,11 +220,11 @@ export default function GameOverlays({
                 type="button"
                 onMouseEnter={onUiHover}
                 onClick={onStart}
-                className="group relative w-full max-w-md min-h-[48px] flex items-center justify-between px-4 py-3 bg-[#090e12]/55 hover:bg-[#1a0a0c]/75 border border-[#d8f3ff]/12 hover:border-red-500/55 text-left transition-all duration-150 cursor-pointer"
+                className="group relative w-full min-h-[42px] sm:min-h-[48px] flex items-center justify-between px-3.5 sm:px-4 py-2 sm:py-2.5 bg-[#090e12]/55 hover:bg-[#1a0a0c]/75 border border-[#d8f3ff]/12 hover:border-red-500/55 text-left transition-all duration-150 cursor-pointer"
               >
-                <span className="flex items-center gap-3">
-                  <span className="w-2.5 group-hover:w-5 h-[2px] bg-red-500 transition-all duration-150" />
-                  <span className="font-display text-xl sm:text-2xl font-bold tracking-[0.12em] text-[#f0f3f4] group-hover:text-white uppercase">
+                <span className="flex items-center gap-2.5 sm:gap-3">
+                  <span className="w-2.5 group-hover:w-4 h-[2px] bg-red-500 transition-all duration-150" />
+                  <span className="font-display text-lg sm:text-2xl font-bold tracking-[0.12em] text-[#f0f3f4] group-hover:text-white uppercase">
                     {t.menu.newGame}
                   </span>
                 </span>
@@ -239,10 +239,10 @@ export default function GameOverlays({
                 type="button"
                 onMouseEnter={onUiHover}
                 onClick={onCycleDifficulty}
-                className="group relative w-full max-w-md min-h-[46px] flex items-center justify-between gap-3 px-4 py-2.5 bg-[#090e12]/48 hover:bg-[#12191e]/75 border border-[#d8f3ff]/10 hover:border-amber-400/45 text-left transition-all duration-150 cursor-pointer"
+                className="group relative w-full min-h-[38px] sm:min-h-[44px] flex items-center justify-between gap-3 px-3.5 sm:px-4 py-1.5 sm:py-2 bg-[#090e12]/48 hover:bg-[#12191e]/75 border border-[#d8f3ff]/10 hover:border-amber-400/45 text-left transition-all duration-150 cursor-pointer"
               >
-                <span className="flex items-center gap-3">
-                  <span className="w-0 group-hover:w-4 h-[2px] bg-amber-400 transition-all duration-150" />
+                <span className="flex items-center gap-2.5 sm:gap-3">
+                  <span className="w-0 group-hover:w-3.5 h-[2px] bg-amber-400 transition-all duration-150" />
                   <span className="font-mono text-xs sm:text-sm tracking-[0.16em] text-[#d6e4e8]/90 group-hover:text-white uppercase whitespace-nowrap">
                     {t.menu.difficulty}
                   </span>
@@ -256,21 +256,25 @@ export default function GameOverlays({
                 </span>
               </button>
 
-              {/* 3. ĐỒ HỌA / GRAPHICS */}
+              {/* 3. ĐỒ HỌA / GRAPHICS & RAY TRACING */}
               <button
                 type="button"
                 onMouseEnter={onUiHover}
                 onClick={onCycleGraphics}
-                className="group relative w-full max-w-md min-h-[46px] flex items-center justify-between gap-3 px-4 py-2.5 bg-[#090e12]/48 hover:bg-[#12191e]/75 border border-[#d8f3ff]/10 hover:border-amber-400/45 text-left transition-all duration-150 cursor-pointer"
+                className="group relative w-full min-h-[38px] sm:min-h-[44px] flex items-center justify-between gap-3 px-3.5 sm:px-4 py-1.5 sm:py-2 bg-[#090e12]/48 hover:bg-[#12191e]/75 border border-[#d8f3ff]/10 hover:border-amber-400/45 text-left transition-all duration-150 cursor-pointer"
               >
-                <span className="flex items-center gap-3">
-                  <span className="w-0 group-hover:w-4 h-[2px] bg-amber-400 transition-all duration-150" />
+                <span className="flex items-center gap-2.5 sm:gap-3">
+                  <span className="w-0 group-hover:w-3.5 h-[2px] bg-amber-400 transition-all duration-150" />
                   <span className="font-mono text-xs sm:text-sm tracking-[0.16em] text-[#d6e4e8]/90 group-hover:text-white uppercase whitespace-nowrap">
-                    {t.menu.graphics}
+                    {t.menu.graphics} / RT
                   </span>
                 </span>
                 <span className="font-mono text-xs tracking-[0.12em] text-[#98d5e4] whitespace-nowrap">
-                  {t.menu.graphicsLabels[hud.graphicsQuality]}
+                  {hud.graphicsQuality === 'ultra'
+                    ? 'RAY TRACING: BẬT'
+                    : hud.graphicsQuality === 'balanced'
+                      ? 'CÂN BẰNG (RT TẮT)'
+                      : 'MƯỢT (RT TẮT)'}
                 </span>
               </button>
 
@@ -282,10 +286,10 @@ export default function GameOverlays({
                   onUnlockMenuAudio();
                   setGuideOpen(true);
                 }}
-                className="group relative w-full max-w-md min-h-[46px] flex items-center justify-between gap-3 px-4 py-2.5 bg-[#090e12]/48 hover:bg-[#12191e]/75 border border-[#d8f3ff]/10 hover:border-amber-400/45 text-left transition-all duration-150 cursor-pointer"
+                className="group relative w-full min-h-[38px] sm:min-h-[44px] flex items-center justify-between gap-3 px-3.5 sm:px-4 py-1.5 sm:py-2 bg-[#090e12]/48 hover:bg-[#12191e]/75 border border-[#d8f3ff]/10 hover:border-amber-400/45 text-left transition-all duration-150 cursor-pointer"
               >
-                <span className="flex items-center gap-3">
-                  <span className="w-0 group-hover:w-4 h-[2px] bg-amber-400 transition-all duration-150" />
+                <span className="flex items-center gap-2.5 sm:gap-3">
+                  <span className="w-0 group-hover:w-3.5 h-[2px] bg-amber-400 transition-all duration-150" />
                   <span className="font-mono text-xs sm:text-sm tracking-[0.16em] text-[#d6e4e8]/90 group-hover:text-white uppercase">
                     {t.menu.guide}
                   </span>
@@ -299,13 +303,13 @@ export default function GameOverlays({
           </div>
 
           {/* Bottom Bar: Mobile Headphones note + Objective + Quick Touch Mode toggle */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex md:hidden items-center gap-2 font-mono text-[10px] tracking-[0.14em] text-[#d8e6ea]/75 uppercase">
+          <div className="flex flex-wrap items-center justify-between gap-2 shrink-0 pt-1 border-t border-[#d8f3ff]/10 sm:border-0">
+            <div className="flex md:hidden items-center gap-2 font-mono text-[9px] sm:text-[10px] tracking-[0.14em] text-[#d8e6ea]/75 uppercase">
               <Headphones className="w-3.5 h-3.5 text-amber-400/85 shrink-0" aria-hidden="true" />
               <span>{t.menu.headphones}</span>
             </div>
 
-            <p className="hidden md:block font-mono text-[11px] tracking-[0.16em] text-[#8fa7ae]/70 uppercase">
+            <p className="hidden md:block font-mono text-[10px] sm:text-[11px] tracking-[0.16em] text-[#8fa7ae]/70 uppercase">
               {hud.difficulty === 'nightmare' ? t.menu.nightmareObjective : t.menu.normalObjective}
             </p>
 
@@ -313,7 +317,7 @@ export default function GameOverlays({
               type="button"
               onMouseEnter={onUiHover}
               onClick={() => onToggleTouchControls(!hud.touchControlsActive)}
-              className={`min-h-[38px] inline-flex items-center gap-2 px-3 py-1.5 border font-mono text-[11px] tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[34px] sm:min-h-[38px] inline-flex items-center gap-2 px-2.5 sm:px-3 py-1 border font-mono text-[10px] sm:text-[11px] tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 hud.touchControlsActive
                   ? 'border-amber-300/45 bg-[#0d161a]/75 text-amber-200'
                   : 'border-[#d8f3ff]/14 bg-[#090e12]/55 hover:border-[#d8f3ff]/35 text-[#b9ccd2]/80'

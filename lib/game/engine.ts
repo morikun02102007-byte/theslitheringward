@@ -268,6 +268,7 @@ export class BackroomsEngine {
   private ambientLight: THREE.AmbientLight;
   private hemiLight: THREE.HemisphereLight;
   private flashlight: THREE.SpotLight;
+  private flashlightFillLight: THREE.PointLight;
   private flashlightTarget: THREE.Object3D;
   private flashlightAimDir = new THREE.Vector3(0, 0, -1);
   private flashlightHandPos = new THREE.Vector3();
@@ -501,6 +502,7 @@ export class BackroomsEngine {
   private piranhaCalmHintShown = false;
   private piranhaFrenzyAlertShown = false;
   private piranhaBiteAccum = 0;
+  private frameTick = 0;
 
   // Chase Camera & Light Interference
   private cameraFlinchTimer = 0;
@@ -621,7 +623,7 @@ export class BackroomsEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
-    const maxDpr = this.graphicsQuality === 'performance' ? 1 : 2;
+    const maxDpr = this.graphicsQuality === 'performance' ? 1 : 1.25;
     const effectiveDpr =
       isMobileGpu || this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, maxDpr);
     this.targetPixelRatio = effectiveDpr;
@@ -631,7 +633,7 @@ export class BackroomsEngine {
     const height = Math.max(1, container.clientHeight || window.innerHeight || 720);
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled =
-      !isMobileGpu && !this.isSoftwareGl && this.graphicsQuality !== 'performance';
+      !isMobileGpu && !this.isSoftwareGl && this.graphicsQuality === 'ultra';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
@@ -665,21 +667,21 @@ export class BackroomsEngine {
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.textures = createProceduralTextures(maxAniso);
 
-    // 6. Balanced Twilight-Blue Moonlight & Flashlight (Shadows disabled on Mobile/Touch for 60 FPS)
+    // 6. Balanced Twilight-Blue Moonlight & Boosted Flashlight (Shadows only on Ultra/RT)
     this.ambientLight = new THREE.AmbientLight(0x0d141f, 0.14);
     this.scene.add(this.ambientLight);
 
     this.hemiLight = new THREE.HemisphereLight(0x1f314a, 0x0a1017, 0.22);
     this.scene.add(this.hemiLight);
 
-    this.flashlight = new THREE.SpotLight(0xffebd0, 0, 22, Math.PI / 5, 0.65, 1.55);
+    this.flashlight = new THREE.SpotLight(0xfff2dc, 0, 35, Math.PI / 4, 0.5, 1.2);
     this.flashlight.castShadow =
-      !isMobileGpu && !this.isSoftwareGl && this.graphicsQuality !== 'performance';
-    const flashShadowSize = isMobileGpu ? 512 : 2048;
+      !isMobileGpu && !this.isSoftwareGl && this.graphicsQuality === 'ultra';
+    const flashShadowSize = isMobileGpu ? 512 : 1024;
     this.flashlight.shadow.mapSize.width = flashShadowSize;
     this.flashlight.shadow.mapSize.height = flashShadowSize;
     this.flashlight.shadow.camera.near = 0.22;
-    this.flashlight.shadow.camera.far = 22;
+    this.flashlight.shadow.camera.far = 35;
     this.flashlight.shadow.bias = -0.0005;
     this.flashlight.shadow.normalBias = 0.02;
     this.flashlight.shadow.radius = 2.4;
@@ -688,6 +690,9 @@ export class BackroomsEngine {
     this.scene.add(this.flashlight);
     this.scene.add(this.flashlightTarget);
     this.flashlight.target = this.flashlightTarget;
+
+    this.flashlightFillLight = new THREE.PointLight(0xffecd0, 0, 6, 1.4);
+    this.scene.add(this.flashlightFillLight);
 
     // Volumetric Flashlight Cone
     const beamLen = 10.5;
@@ -974,7 +979,7 @@ export class BackroomsEngine {
       this.scene.environment = this.envRenderTarget ? this.envRenderTarget.texture : null;
 
       this.renderer.shadowMap.enabled =
-        !this.isMobileGpuMode() && !this.isSoftwareGl && this.graphicsQuality !== 'performance';
+        !this.isMobileGpuMode() && !this.isSoftwareGl && this.graphicsQuality === 'ultra';
       this.renderer.shadowMap.needsUpdate = true;
       this.audio.setMuted(this.wasMutedBeforeLoss);
       this.clock.getDelta();
@@ -1776,6 +1781,9 @@ export class BackroomsEngine {
       this.mazeData.playerStart.z
     );
     this.currentEyeHeight = STAND_EYE_HEIGHT;
+    this.currentGroundY = 0;
+    this.playerJumpY = 0;
+    this.playerJumpVel = 0;
     this.crouching = false;
     this.hidingInCover = false;
     this.leanFactor = 0;
@@ -1805,6 +1813,7 @@ export class BackroomsEngine {
     this.throwablesQueue = [];
     this.inventoryOpen = false;
     this.monsterGrazeCooldown = 0;
+    this.bleeding = false;
     this.audio.setInventoryMuffled(false);
     this.mapOpen = false;
     this.mapOpenAmount = 0;
@@ -1826,6 +1835,7 @@ export class BackroomsEngine {
     this.prevCamPitch = 0;
     this.cameraInteractDip = 0;
     this.flashlight.intensity = 0;
+    this.flashlightFillLight.intensity = 0;
     this.volumetricBeam.visible = false;
     this.curfewActive = false;
     this.curfewTimer = 0;
@@ -1961,6 +1971,66 @@ export class BackroomsEngine {
     this.sharkBfsCursor = 0;
     this.sharkRippleSoundTimer = 0;
 
+    // Reset Entity 09-D: 70-Piranha Swarm across Flooded Tunnel & Wet Corridors
+    this.piranhaSwarmRig.root.visible = true;
+    this.piranhaSwarm = [];
+    const pWpList =
+      this.mazeData.piranhaWaypoints.length > 0
+        ? this.mazeData.piranhaWaypoints
+        : wpList;
+    for (let i = 0; i < PIRANHA_SWARM_COUNT; i++) {
+      const wp = pWpList[i % pWpList.length];
+      const ang = (i / PIRANHA_SWARM_COUNT) * Math.PI * 2 + (i % 5) * 0.4;
+      const rad = 0.25 + (i % 4) * 0.35;
+      const resolved = resolveCircleCollision(
+        this.mazeData.grid,
+        this.propColliders,
+        wp.x + Math.cos(ang) * rad,
+        wp.z + Math.sin(ang) * rad,
+        0.18
+      );
+      const scale = 0.85 + (i % 5) * 0.08;
+      this.piranhaSwarm.push({
+        x: resolved.x,
+        z: resolved.z,
+        vx: Math.cos(ang) * 1.1,
+        vz: Math.sin(ang) * 1.1,
+        yaw: ang,
+        roll: 0,
+        scale,
+        swimPhase: i * 0.91,
+        speedMul: 0.88 + (i % 6) * 0.05,
+        orbitDir: i % 2 === 0 ? 1 : -1,
+        orbitRadius: 0.48 + (i % 7) * 0.14,
+        targetX: wp.x,
+        targetZ: wp.z,
+      });
+      updatePiranhaSwarmInstance(
+        this.piranhaSwarmRig,
+        i,
+        resolved.x,
+        0.04,
+        resolved.z,
+        ang,
+        0,
+        0,
+        scale,
+        i * 0.91,
+        0.35
+      );
+    }
+    this.piranhaSwarmRig.mesh.instanceMatrix.needsUpdate = true;
+    this.piranhaSwarmRig.swimStateAttr.needsUpdate = true;
+    this.piranhaFrenzy = false;
+    this.piranhaBiteIntensity = 0;
+    this.piranhaBiteSoundTimer = 0;
+    this.piranhaBoilSoundTimer = 0;
+    this.piranhaDistractTimer = 0;
+    this.piranhaDistractMode = 'none';
+    this.piranhaCalmHintShown = false;
+    this.piranhaFrenzyAlertShown = false;
+    this.piranhaBiteAccum = 0;
+
     this.cameraFlinchTimer = 0;
     this.cameraFlinchRoll = 0;
     this.chaseProximity = 0;
@@ -1995,6 +2065,8 @@ export class BackroomsEngine {
     this.sparkLifes.fill(0);
     this.bloodLifes.fill(0);
     this.bloodPositions.fill(-99);
+    this.waterSplashLifes.fill(0);
+    this.waterSplashPositions.fill(-99);
 
     // Reset Telemetry
     this.exitUnlocked = false;
@@ -2103,6 +2175,7 @@ export class BackroomsEngine {
         collectedItemIds: Array.from(this.collectedItemIds),
         elapsedSeconds: this.elapsedSeconds,
         sanity: this.sanity,
+        bleeding: this.bleeding,
         savedAt: Date.now(),
       };
       window.localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(payload));
@@ -2173,6 +2246,7 @@ export class BackroomsEngine {
       this.hasMasterKey = Boolean(data.hasMasterKey);
       this.elapsedSeconds = Number(data.elapsedSeconds) || 0;
       this.sanity = Math.max(10, Math.min(100, typeof data.sanity === 'number' ? data.sanity : 100));
+      this.bleeding = Boolean(data.bleeding);
 
       // Restore collected world items
       const collectedSet = new Set(data.collectedItemIds || []);
@@ -2372,6 +2446,19 @@ export class BackroomsEngine {
     this.touchLeanDir = dir;
   }
 
+  public triggerJump(): void {
+    if (this.phase !== 'playing' || this.inventoryOpen) return;
+    this.audio.unlock();
+    if (this.playerJumpY <= 0.025 && this.playerJumpVel <= 0.05) {
+      if (this.crouching) {
+        this.crouching = false;
+      }
+      this.playerJumpVel = 4.9;
+      this.audio.playFootstep(false, false, false);
+      this.emitHud();
+    }
+  }
+
   public applyTouchLook(deltaX: number, deltaY: number): void {
     if (this.phase !== 'playing' && this.phase !== 'escaping') return;
     const lookScale = 0.0042 * this.sensitivity;
@@ -2478,18 +2565,21 @@ export class BackroomsEngine {
       this.setPrompt(tPrompts.noSedatives, 2.0);
       return;
     }
-    if (this.sanity >= 98) {
+    if (this.sanity >= 98 && !this.bleeding) {
       this.setPrompt(tPrompts.sedativeNotNeeded, 1.8);
       return;
     }
     this.audio.unlock();
+    const wasBleeding = this.bleeding;
     this.sedativesCount -= 1;
     this.sanity = Math.min(100, this.sanity + 45);
+    this.bleeding = false;
+    this.bleedTimer = 0;
     this.phantomFlickerTimer = 0;
     this.phantomDreadSwell = 0;
     this.audio.playSedativeUse();
     this.triggerFpInteract('sedative', 0.46, 0.1);
-    this.setPrompt(tPrompts.sedativeUsed, 2.8);
+    this.setPrompt(wasBleeding ? tPrompts.bleedingStopped : tPrompts.sedativeUsed, 2.8);
     this.saveProgress();
     this.emitHud();
   }
@@ -2832,6 +2922,13 @@ export class BackroomsEngine {
     // Mass panic if the 32-Shark Swarm is anywhere near the flare's shock/flash
     if (this.sharkMinDist < 26) {
       this.triggerSharkSwarmPanic(x, z, false);
+    }
+    if (isFloodedAt(x, z, this.mazeData.floodedRects) || this.piranhaFrenzy) {
+      this.piranhaDistractTimer = 6.0;
+      this.piranhaDistractX = x;
+      this.piranhaDistractZ = z;
+      this.piranhaDistractMode = 'flare';
+      this.spawnWaterSplash(x, 0.08, z, 18);
     }
   }
 
@@ -3197,28 +3294,19 @@ export class BackroomsEngine {
     const width = Math.max(1, this.container.clientWidth || window.innerWidth || 1280);
     const height = Math.max(1, this.container.clientHeight || window.innerHeight || 720);
     const maxDpr =
-      isMobileGpu || this.isSoftwareGl || this.graphicsQuality === 'performance'
-        ? 1
-        : this.graphicsQuality === 'balanced'
-          ? 1.35
-          : 2;
+      isMobileGpu || this.isSoftwareGl || this.graphicsQuality === 'performance' ? 1 : 1.25;
     const pr = isMobileGpu || this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, maxDpr);
 
+    this.targetPixelRatio = pr;
+    this.currentEffectiveDpr = pr;
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(width, height);
     const shadowsEnabled =
-      !isMobileGpu && !this.isSoftwareGl && this.graphicsQuality !== 'performance';
+      !isMobileGpu && !this.isSoftwareGl && this.graphicsQuality === 'ultra';
     this.renderer.shadowMap.enabled = shadowsEnabled;
     this.renderer.shadowMap.needsUpdate = true;
 
-    const flashSize =
-      isMobileGpu
-        ? 512
-        : this.graphicsQuality === 'ultra'
-          ? 2048
-          : this.graphicsQuality === 'balanced'
-            ? 1024
-            : 512;
+    const flashSize = isMobileGpu ? 512 : this.graphicsQuality === 'ultra' ? 1024 : 512;
     this.flashlight.castShadow = shadowsEnabled;
     if (
       this.flashlight.shadow.mapSize.width !== flashSize &&
@@ -3229,14 +3317,7 @@ export class BackroomsEngine {
     }
     this.flashlight.shadow.mapSize.set(flashSize, flashSize);
 
-    const shadowCasters =
-      !shadowsEnabled
-        ? 0
-        : this.graphicsQuality === 'ultra'
-          ? 2
-          : this.graphicsQuality === 'balanced'
-            ? 1
-            : 0;
+    const shadowCasters = !shadowsEnabled ? 0 : 1;
     this.ceilingLightPool.forEach((pLight, idx) => {
       pLight.castShadow = idx < shadowCasters;
     });
@@ -3442,6 +3523,9 @@ export class BackroomsEngine {
         this.toggleFlashlight();
       } else if ((e.code === 'KeyC' || e.code === 'ControlLeft') && !e.repeat) {
         this.toggleCrouch();
+      } else if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        this.triggerJump();
       } else if (
         e.code === 'KeyE' &&
         !e.repeat &&
@@ -3486,12 +3570,10 @@ export class BackroomsEngine {
 
     const isMobileGpu = this.isMobileGpuMode();
     const maxDpr =
-      isMobileGpu || this.isSoftwareGl || this.graphicsQuality === 'performance'
-        ? 1
-        : this.graphicsQuality === 'balanced'
-          ? 1.35
-          : 2;
+      isMobileGpu || this.isSoftwareGl || this.graphicsQuality === 'performance' ? 1 : 1.25;
     const pr = isMobileGpu || this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, maxDpr);
+    this.targetPixelRatio = pr;
+    this.currentEffectiveDpr = pr;
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(width, height);
     this.dustMat.uniforms.uPixelRatio.value = pr;
@@ -3686,9 +3768,29 @@ export class BackroomsEngine {
       this.playerPos.z = resolved.z;
     }
 
-    // Smooth crouch camera height
+    // Smooth crouch camera height + dry-ledge elevation + jump physics
     const targetEye = this.crouching ? CROUCH_EYE_HEIGHT : STAND_EYE_HEIGHT;
     this.currentEyeHeight = THREE.MathUtils.damp(this.currentEyeHeight, targetEye, 11, delta);
+    const targetGroundY = getDryLedgeHeightAt(
+      this.playerPos.x,
+      this.playerPos.z,
+      this.mazeData.dryLedges
+    );
+    this.currentGroundY = THREE.MathUtils.damp(this.currentGroundY, targetGroundY, 16, delta);
+
+    if (this.playerJumpY > 0 || this.playerJumpVel > 0) {
+      this.playerJumpVel -= 14.5 * delta;
+      this.playerJumpY += this.playerJumpVel * delta;
+      if (this.playerJumpY <= 0) {
+        this.playerJumpY = 0;
+        this.playerJumpVel = 0;
+      }
+    }
+
+    const playerInWater =
+      this.playerJumpY < 0.06 &&
+      !isOnDryLedge(this.playerPos.x, this.playerPos.z, this.mazeData.dryLedges) &&
+      isFloodedAt(this.playerPos.x, this.playerPos.z, this.mazeData.floodedRects);
 
     // Peek / Lean
     const targetLean = this.getActiveLeanDirection();
@@ -3724,13 +3826,21 @@ export class BackroomsEngine {
     let camOffsetY = 0;
     let camRoll = -this.leanFactor * 0.115;
 
-    if (speedMag > 0.4) {
+    if (speedMag > 0.4 && this.playerJumpY < 0.04) {
       const bobFreq = isSprinting ? 13.8 : this.crouching ? 6.4 : 8.8;
       this.bobPhase += delta * bobFreq;
       const stepSin = Math.sin(this.bobPhase);
 
       if (this.prevStepSin >= 0 && stepSin < 0) {
-        this.audio.playFootstep(isSprinting, this.crouching);
+        this.audio.playFootstep(isSprinting, this.crouching, playerInWater);
+        if (playerInWater) {
+          this.spawnWaterSplash(
+            this.playerPos.x,
+            0.05,
+            this.playerPos.z,
+            isSprinting ? 10 : this.crouching ? 2 : 5
+          );
+        }
       }
       this.prevStepSin = stepSin;
 
@@ -3777,7 +3887,7 @@ export class BackroomsEngine {
 
     this.camera.position.set(
       safeLeanPos.x + _right.x * camOffsetX,
-      this.currentEyeHeight + camOffsetY,
+      this.currentGroundY + this.playerJumpY + this.currentEyeHeight + camOffsetY,
       safeLeanPos.z + _right.z * camOffsetX
     );
     this.camera.rotation.order = 'YXZ';
@@ -3902,6 +4012,7 @@ export class BackroomsEngine {
     this.flashlightTarget.position.copy(_vec3B);
 
     let activeIntensity = 0;
+    let activeSputter = 0;
     if (this.hasFlashlight && this.flashlightOn) {
       let sputter = 1.0;
       if (this.battery < 18) {
@@ -3916,15 +4027,18 @@ export class BackroomsEngine {
           sputter *= 0.14;
         }
       }
-      activeIntensity = 2.4 * sputter;
+      activeSputter = sputter;
+      activeIntensity = 4.5 * sputter;
     }
     this.flashlight.intensity = activeIntensity;
+    this.flashlightFillLight.position.copy(this.camera.position);
+    this.flashlightFillLight.intensity = activeIntensity > 0.1 ? 0.6 * activeSputter : 0;
 
     if (activeIntensity > 0.15) {
       this.volumetricBeam.visible = true;
       this.volumetricBeam.position.copy(this.flashlight.position);
       this.volumetricBeam.lookAt(this.flashlightTarget.position);
-      this.volumetricMat.uniforms.uOpacity.value = 0.055 * (activeIntensity / 2.4);
+      this.volumetricMat.uniforms.uOpacity.value = 0.055 * (activeIntensity / 4.5);
     } else {
       this.volumetricBeam.visible = false;
     }
@@ -3942,6 +4056,21 @@ export class BackroomsEngine {
       this.sparkVelocities[ix + 1] = 1.2 + Math.random() * 2.2;
       this.sparkVelocities[ix + 2] = (Math.random() - 0.5) * 2.4;
       this.sparkLifes[idx] = 0.22 + Math.random() * 0.2;
+    }
+  }
+
+  private spawnWaterSplash(wx: number, wy: number, wz: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const idx = this.waterSplashCursor % this.waterSplashCount;
+      this.waterSplashCursor++;
+      const ix = idx * 3;
+      this.waterSplashPositions[ix] = wx + (Math.random() - 0.5) * 0.35;
+      this.waterSplashPositions[ix + 1] = Math.max(0.03, wy);
+      this.waterSplashPositions[ix + 2] = wz + (Math.random() - 0.5) * 0.35;
+      this.waterSplashVelocities[ix] = (Math.random() - 0.5) * 1.9;
+      this.waterSplashVelocities[ix + 1] = 0.9 + Math.random() * 1.8;
+      this.waterSplashVelocities[ix + 2] = (Math.random() - 0.5) * 1.9;
+      this.waterSplashLifes[idx] = 0.26 + Math.random() * 0.22;
     }
   }
 
@@ -3965,7 +4094,7 @@ export class BackroomsEngine {
     const u = this.dustMat.uniforms;
     u.uFlashPos.value.copy(this.flashlight.position);
     u.uFlashDir.value.copy(this.flashlightAimDir);
-    u.uFlashOn.value = Math.min(1, this.flashlight.intensity / 2.4);
+    u.uFlashOn.value = Math.min(1, this.flashlight.intensity / 4.5);
 
     const posAttr = this.dustGeo.getAttribute('position') as THREE.BufferAttribute;
     const arr = posAttr.array as Float32Array;
@@ -4031,6 +4160,30 @@ export class BackroomsEngine {
     }
     if (activeBlood) {
       bPosAttr.needsUpdate = true;
+    }
+
+    // 4. Flooded Tunnel Water Splashes (Piranha Feeding Frenzy & Wading)
+    const wPosAttr = this.waterSplashGeo.getAttribute('position') as THREE.BufferAttribute;
+    let activeSplashes = false;
+    for (let i = 0; i < this.waterSplashCount; i++) {
+      if (this.waterSplashLifes[i] > 0) {
+        activeSplashes = true;
+        this.waterSplashLifes[i] -= delta;
+        const ix = i * 3;
+        this.waterSplashVelocities[ix + 1] -= 8.4 * delta;
+        this.waterSplashPositions[ix] += this.waterSplashVelocities[ix] * delta;
+        this.waterSplashPositions[ix + 1] = Math.max(
+          0.01,
+          this.waterSplashPositions[ix + 1] + this.waterSplashVelocities[ix + 1] * delta
+        );
+        this.waterSplashPositions[ix + 2] += this.waterSplashVelocities[ix + 2] * delta;
+        if (this.waterSplashLifes[i] <= 0) {
+          this.waterSplashPositions[ix + 1] = -99;
+        }
+      }
+    }
+    if (activeSplashes) {
+      wPosAttr.needsUpdate = true;
     }
   }
 
@@ -4153,6 +4306,13 @@ export class BackroomsEngine {
           this.spawnSparks(ix, 0.18, iz, proj.kind === 'bottle' ? 14 : 6);
           this.alertEelToSound(ix, iz, 28);
           this.alertCentipedeToSound(ix, iz, 32, true);
+          if (isFloodedAt(ix, iz, this.mazeData.floodedRects) || this.piranhaFrenzy) {
+            this.piranhaDistractTimer = 5.2;
+            this.piranhaDistractX = ix;
+            this.piranhaDistractZ = iz;
+            this.piranhaDistractMode = 'bottle';
+            this.spawnWaterSplash(ix, 0.06, iz, 14);
+          }
         }
 
         this.mazeGroup.remove(proj.mesh);
@@ -4475,6 +4635,12 @@ export class BackroomsEngine {
     }
 
     const isFleeing = this.eelFleeTimer > 0;
+    if (dist > 48 && this.eelState === 'patrol' && !isFleeing && this.frameTick % 4 !== 0) {
+      return dist;
+    }
+    if (dist > 48 && this.eelState === 'patrol' && !isFleeing) {
+      delta = Math.min(0.16, delta * 4);
+    }
 
     const los =
       !isFleeing &&
@@ -4741,6 +4907,13 @@ export class BackroomsEngine {
     }
     if (this.centipedeCeilingCooldown > 0) {
       this.centipedeCeilingCooldown = Math.max(0, this.centipedeCeilingCooldown - delta);
+    }
+
+    if (dist > 48 && this.centipedeState === 'patrol' && this.frameTick % 4 !== 1) {
+      return dist;
+    }
+    if (dist > 48 && this.centipedeState === 'patrol') {
+      delta = Math.min(0.16, delta * 4);
     }
 
     const los =
@@ -5137,6 +5310,23 @@ export class BackroomsEngine {
       this.sharkFleeTimer = Math.max(0, this.sharkFleeTimer - delta);
     }
     const isFleeing = this.sharkFleeTimer > 0;
+    if (
+      this.sharkMinDist > 48 &&
+      !this.sharkActiveBreaching &&
+      !this.sharkActiveWindup &&
+      !isFleeing &&
+      this.frameTick % 4 !== 2
+    ) {
+      return this.sharkMinDist;
+    }
+    if (
+      this.sharkMinDist > 48 &&
+      !this.sharkActiveBreaching &&
+      !this.sharkActiveWindup &&
+      !isFleeing
+    ) {
+      delta = Math.min(0.16, delta * 4);
+    }
 
     this.camera.getWorldDirection(_forward);
     _forward.y = 0;
@@ -5523,6 +5713,216 @@ export class BackroomsEngine {
     }
 
     return minSharkDist;
+  }
+
+  private updatePiranhaSwarmAI(
+    delta: number,
+    playerSprinting: boolean,
+    playerMoving: boolean
+  ): number {
+    const count = this.piranhaSwarm.length;
+    if (count === 0) return 99;
+
+    const px = this.playerPos.x;
+    const pz = this.playerPos.z;
+    const tPrompts = I18N[this.language].prompts;
+
+    if (this.piranhaDistractTimer > 0) {
+      this.piranhaDistractTimer = Math.max(0, this.piranhaDistractTimer - delta);
+      if (this.piranhaDistractTimer <= 0) {
+        this.piranhaDistractMode = 'none';
+      }
+    }
+
+    // Distance throttle: skip expensive 70-fish boids when player is far outside flooded zones
+    const nearAnyFloodedZone =
+      this.currentZone === 'culvert' ||
+      px < -30 ||
+      this.piranhaFrenzy ||
+      this.piranhaDistractTimer > 0;
+    if (!nearAnyFloodedZone && this.frameTick % 4 !== 3) {
+      return 48;
+    }
+    if (!nearAnyFloodedZone) {
+      delta = Math.min(0.16, delta * 4);
+    }
+
+    const playerOnLedge = isOnDryLedge(px, pz, this.mazeData.dryLedges);
+    const playerInWater =
+      this.playerJumpY < 0.08 &&
+      !playerOnLedge &&
+      isFloodedAt(px, pz, this.mazeData.floodedRects);
+
+    const provoked =
+      playerInWater &&
+      this.piranhaDistractTimer <= 0 &&
+      (this.bleeding || (playerMoving && !this.crouching && (playerSprinting || this.difficulty === 'nightmare')));
+
+    const wasFrenzy = this.piranhaFrenzy;
+    this.piranhaFrenzy = provoked;
+
+    if (provoked && !wasFrenzy && !this.piranhaFrenzyAlertShown) {
+      this.piranhaFrenzyAlertShown = true;
+      this.setPrompt(tPrompts.piranhaFrenzyAlert, 4.2);
+    } else if (!provoked && playerInWater && !this.bleeding && !this.piranhaCalmHintShown) {
+      this.piranhaCalmHintShown = true;
+      this.setPrompt(tPrompts.piranhaCalmHint, 3.8);
+    }
+
+    const activeFlares = this.activeLitFlares;
+    let minPiranhaDist = 99;
+    let bitingCount = 0;
+
+    for (let i = 0; i < count; i++) {
+      const p = this.piranhaSwarm[i];
+      let tx = p.targetX;
+      let tz = p.targetZ;
+      let desiredSpeed = 1.65 * p.speedMul;
+
+      if (this.piranhaDistractTimer > 0) {
+        if (this.piranhaDistractMode === 'flare') {
+          const dx = p.x - this.piranhaDistractX;
+          const dz = p.z - this.piranhaDistractZ;
+          const d = Math.hypot(dx, dz) || 1;
+          tx = p.x + (dx / d) * 14;
+          tz = p.z + (dz / d) * 14;
+          desiredSpeed = 4.8 * p.speedMul;
+        } else {
+          const ang = this.totalRuntime * 3.6 + i * 0.45;
+          tx = this.piranhaDistractX + Math.cos(ang) * p.orbitRadius;
+          tz = this.piranhaDistractZ + Math.sin(ang) * p.orbitRadius;
+          desiredSpeed = 4.2 * p.speedMul;
+        }
+      } else if (activeFlares.length > 0 && Math.hypot(p.x - activeFlares[0].x, p.z - activeFlares[0].z) < 9.5) {
+        const fl = activeFlares[0];
+        const dx = p.x - fl.x;
+        const dz = p.z - fl.z;
+        const d = Math.hypot(dx, dz) || 1;
+        tx = p.x + (dx / d) * 10;
+        tz = p.z + (dz / d) * 10;
+        desiredSpeed = 4.6 * p.speedMul;
+      } else if (this.piranhaFrenzy) {
+        const ang = this.totalRuntime * 4.4 * p.orbitDir + i * 0.62;
+        tx = px + Math.cos(ang) * 0.42;
+        tz = pz + Math.sin(ang) * 0.42;
+        desiredSpeed = 5.4 * p.speedMul;
+      } else if (playerInWater) {
+        const ang = this.totalRuntime * 1.15 * p.orbitDir + i * 0.55;
+        tx = px + Math.cos(ang) * (p.orbitRadius + 0.85);
+        tz = pz + Math.sin(ang) * (p.orbitRadius + 0.85);
+        desiredSpeed = 1.9 * p.speedMul;
+      } else {
+        const dWp = Math.hypot(tx - p.x, tz - p.z);
+        if (dWp < 1.2 && this.mazeData.piranhaWaypoints.length > 0) {
+          const nextWp =
+            this.mazeData.piranhaWaypoints[
+              (i + Math.floor(this.totalRuntime * 0.25)) % this.mazeData.piranhaWaypoints.length
+            ];
+          p.targetX = nextWp.x + Math.cos(i * 1.7) * 1.4;
+          p.targetZ = nextWp.z + Math.sin(i * 1.7) * 1.4;
+          tx = p.targetX;
+          tz = p.targetZ;
+        }
+      }
+
+      const dx = tx - p.x;
+      const dz = tz - p.z;
+      const distToTarget = Math.hypot(dx, dz) || 1;
+      const steerX = (dx / distToTarget) * desiredSpeed;
+      const steerZ = (dz / distToTarget) * desiredSpeed;
+
+      p.vx = THREE.MathUtils.damp(p.vx, steerX, this.piranhaFrenzy ? 9 : 4.5, delta);
+      p.vz = THREE.MathUtils.damp(p.vz, steerZ, this.piranhaFrenzy ? 9 : 4.5, delta);
+
+      const nx = p.x + p.vx * delta;
+      const nz = p.z + p.vz * delta;
+      if (isFloodedAt(nx, nz, this.mazeData.floodedRects)) {
+        p.x = nx;
+        p.z = nz;
+      } else {
+        p.vx = -p.vx * 0.5;
+        p.vz = -p.vz * 0.5;
+      }
+
+      const dPlayer = Math.hypot(px - p.x, pz - p.z);
+      if (dPlayer < minPiranhaDist) minPiranhaDist = dPlayer;
+      if (this.piranhaFrenzy && dPlayer < 1.15) {
+        bitingCount++;
+      }
+
+      const vMag = Math.hypot(p.vx, p.vz);
+      if (vMag > 0.08) {
+        const targetYaw = Math.atan2(p.vx, p.vz);
+        let diff = targetYaw - p.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        p.yaw += diff * Math.min(1, delta * 12);
+      }
+
+      p.swimPhase += delta * (this.piranhaFrenzy ? 22 : 11);
+      const tailAmp = this.piranhaFrenzy ? 0.52 : 0.28;
+      const surfaceY = this.piranhaFrenzy && dPlayer < 1.5 ? 0.07 + Math.sin(p.swimPhase) * 0.03 : 0.04;
+
+      updatePiranhaSwarmInstance(
+        this.piranhaSwarmRig,
+        i,
+        p.x,
+        surfaceY,
+        p.z,
+        p.yaw,
+        0,
+        Math.sin(p.swimPhase * 0.5) * (this.piranhaFrenzy ? 0.18 : 0.06),
+        p.scale,
+        p.swimPhase,
+        tailAmp
+      );
+    }
+
+    this.piranhaSwarmRig.mesh.instanceMatrix.needsUpdate = true;
+    this.piranhaSwarmRig.swimStateAttr.needsUpdate = true;
+
+    const targetBiteIntensity =
+      this.piranhaFrenzy && bitingCount > 0 ? Math.min(1, bitingCount / 10) : 0;
+    this.piranhaBiteIntensity = THREE.MathUtils.damp(
+      this.piranhaBiteIntensity,
+      targetBiteIntensity,
+      8,
+      delta
+    );
+
+    if (this.piranhaFrenzy && bitingCount > 0) {
+      this.piranhaBiteAccum += delta;
+      this.sanity = Math.max(10, this.sanity - delta * (this.bleeding ? 7.5 : 5.2));
+      if (!this.bleeding && this.piranhaBiteAccum > 1.2) {
+        this.bleeding = true;
+        this.bleedTimer = 45;
+        this.setPrompt(tPrompts.bleedingWarning, 3.6);
+      }
+
+      this.piranhaBiteSoundTimer -= delta;
+      if (this.piranhaBiteSoundTimer <= 0) {
+        this.audio.playPiranhaFrenzyBite(px, 0.12, pz);
+        this.spawnWaterSplash(px, 0.06, pz, 8);
+        this.piranhaBiteSoundTimer = 0.24 + Math.random() * 0.14;
+      }
+
+      this.piranhaBoilSoundTimer -= delta;
+      if (this.piranhaBoilSoundTimer <= 0) {
+        this.audio.playPiranhaWaterBoil(px, 0.08, pz, true);
+        this.piranhaBoilSoundTimer = 0.55;
+      }
+    } else {
+      this.piranhaBiteAccum = Math.max(0, this.piranhaBiteAccum - delta * 0.5);
+      if (playerInWater) {
+        this.piranhaBoilSoundTimer -= delta;
+        if (this.piranhaBoilSoundTimer <= 0) {
+          this.audio.playPiranhaWaterBoil(px, 0.06, pz, false);
+          this.piranhaBoilSoundTimer = 1.6;
+        }
+      }
+    }
+
+    return minPiranhaDist;
   }
 
   private updatePsychologicalEvents(
@@ -6305,6 +6705,7 @@ export class BackroomsEngine {
     try {
       const delta = Math.min(this.clock.getDelta(), 0.05);
       this.totalRuntime += delta;
+      this.frameTick = (this.frameTick + 1) & 0x7fffffff;
 
       // Smooth per-frame volumetric atmosphere & exposure interpolation across zones
       this.ambientLight.intensity = THREE.MathUtils.damp(
@@ -6585,16 +6986,26 @@ export class BackroomsEngine {
         const eelDist = this.updateLeviathanEelAI(delta, moving, sprinting);
         const centipedeDist = this.updateHospitalCentipedeAI(delta, sprinting, moving);
         const sharkDist = this.updateCrimsonSharkAI(delta);
+        const piranhaDist = this.updatePiranhaSwarmAI(delta, sprinting, moving);
         const minMonsterDist = Math.min(eelDist, centipedeDist, sharkDist);
 
         let minChaseDist = Infinity;
         if (this.eelState === 'chase') minChaseDist = Math.min(minChaseDist, eelDist);
         if (this.centipedeState === 'chase') minChaseDist = Math.min(minChaseDist, centipedeDist);
         if (this.sharkActiveBreaching) minChaseDist = Math.min(minChaseDist, sharkDist);
+        if (this.piranhaFrenzy) minChaseDist = Math.min(minChaseDist, piranhaDist);
 
         const isChasing = minChaseDist < Infinity;
         this.chaseProximity = isChasing ? Math.max(0, 1 - minChaseDist / 18) : 0;
         this.chaseElectromagnetic = isChasing ? Math.max(0, 1 - minChaseDist / 12) : 0;
+
+        if (this.bleeding) {
+          this.bleedTimer -= delta;
+          if (this.bleedTimer <= 0) {
+            this.bleeding = false;
+            this.bleedTimer = 0;
+          }
+        }
 
         if (this.monsterGrazeCooldown > 0) {
           this.monsterGrazeCooldown = Math.max(0, this.monsterGrazeCooldown - delta);
@@ -6602,6 +7013,13 @@ export class BackroomsEngine {
         if (isChasing && minChaseDist < 2.6 && this.monsterGrazeCooldown <= 0) {
           this.monsterGrazeCooldown = 2.6;
           this.sanity = Math.max(10, this.sanity - 7);
+          if (!this.bleeding) {
+            this.bleeding = true;
+            this.bleedTimer = 45;
+            this.setPrompt(I18N[this.language].prompts.bleedingWarning, 3.6);
+          } else {
+            this.bleedTimer = Math.max(this.bleedTimer, 45);
+          }
         }
 
         this.updateParticles(delta);
@@ -6866,11 +7284,14 @@ export class BackroomsEngine {
     this.sparkMat.dispose();
     this.bloodGeo.dispose();
     this.bloodMat.dispose();
+    this.waterSplashGeo.dispose();
+    this.waterSplashMat.dispose();
     this.clearMazeGroup();
     this.itemBuilder.dispose();
     this.eelRig.dispose();
     this.centipedeRig.dispose();
     this.sharkSwarmRig.dispose();
+    this.piranhaSwarmRig.dispose();
     this.sharkRig.dispose();
     this.phantomRig.dispose();
     this.peripheralGhostRig.dispose();

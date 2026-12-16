@@ -59,6 +59,12 @@ export default function RootLayout({
       lang="vi"
       className={`${oswald.variable} ${beVietnamPro.variable} ${jetBrainsMono.variable} dark`}
     >
+      <head>
+        <meta
+          name="viewport"
+          content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+        />
+      </head>
       <body
         suppressHydrationWarning
         className="bg-[#0b0a06] text-[#ece5c8] font-sans antialiased overflow-hidden select-none"

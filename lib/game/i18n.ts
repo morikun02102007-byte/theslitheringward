@@ -193,6 +193,7 @@ export interface LocalizationBundle {
     crouch: string;
     hide: string;
     jump: string;
+    sprint: string;
   };
   prompts: {
     checkReception: string;
@@ -499,6 +500,7 @@ export const I18N: Record<Language, LocalizationBundle> = {
       crouch: 'Ngồi xuống',
       hide: 'Đứng dậy',
       jump: 'Nhảy',
+      sprint: 'Chạy nhanh',
     },
     prompts: {
       checkReception: 'Kiểm tra bàn tiếp đón lấy Đèn Pin & Bản Đồ. Bật 3 máy phát để thoát...',
@@ -826,6 +828,7 @@ export const I18N: Record<Language, LocalizationBundle> = {
       crouch: 'Crouch',
       hide: 'Stand',
       jump: 'Jump',
+      sprint: 'Sprint',
     },
     prompts: {
       checkReception: 'Grab the flashlight and paper map on the desk. Power 3 generators...',

@@ -1,6 +1,5 @@
-'use client';
-
 import {
+  ArrowUp,
   Backpack,
   ChevronLeft,
   ChevronRight,
@@ -12,6 +11,7 @@ import {
   Map,
   Pause,
   Send,
+  Zap,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { I18N } from '@/lib/game/i18n';
@@ -36,6 +36,7 @@ interface MobileControlsProps {
   onToggleFlashlight: () => void;
   onToggleCrouch: () => void;
   onToggleMap: () => void;
+  onJump?: () => void;
   onInteract: () => void;
   onThrow: () => void;
   onThrowFlare: () => void;
@@ -46,8 +47,6 @@ interface MobileControlsProps {
 
 const JOYSTICK_RADIUS = 58;
 const KNOB_MAX_TRAVEL = 42;
-const SPRINT_THRESHOLD = 0.8;
-
 export default function MobileControls({
   language,
   hasFlashlight,
@@ -67,6 +66,7 @@ export default function MobileControls({
   onToggleFlashlight,
   onToggleCrouch,
   onToggleMap,
+  onJump,
   onInteract,
   onThrow,
   onThrowFlare,
@@ -84,9 +84,33 @@ export default function MobileControls({
   const lookMouseDownRef = useRef(false);
 
   const lastCrouchTouchRef = useRef<number>(0);
+  const lastSprintTouchRef = useRef<number>(0);
 
   const [knobOffset, setKnobOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [isSprinting, setIsSprinting] = useState(false);
+  const [sprintActive, setSprintActive] = useState(false);
+  const sprintActiveRef = useRef(false);
+  const currentMoveRef = useRef<{ nx: number; ny: number }>({ nx: 0, ny: 0 });
+
+  const handleToggleSprint = useCallback(() => {
+    const next = !sprintActiveRef.current;
+    sprintActiveRef.current = next;
+    setSprintActive(next);
+    const { nx, ny } = currentMoveRef.current;
+    if (Math.hypot(nx, ny) > 0.05) {
+      onMove(nx, ny, next && !crouching);
+    }
+  }, [crouching, onMove]);
+
+  useEffect(() => {
+    if (crouching && sprintActiveRef.current) {
+      sprintActiveRef.current = false;
+      setSprintActive(false);
+      const { nx, ny } = currentMoveRef.current;
+      if (Math.hypot(nx, ny) > 0.05) {
+        onMove(nx, ny, false);
+      }
+    }
+  }, [crouching, onMove]);
 
   const updateJoystickFromClient = useCallback(
     (clientX: number, clientY: number) => {
@@ -107,12 +131,12 @@ export default function MobileControls({
       const ky = Math.sin(angle) * clampedDist;
       setKnobOffset({ x: kx, y: ky });
 
-      const normRatio = Math.min(1, dist / KNOB_MAX_TRAVEL);
-      const sprinting = normRatio >= SPRINT_THRESHOLD && !crouching;
-      setIsSprinting(sprinting);
-
       const nx = kx / KNOB_MAX_TRAVEL;
       const ny = -(ky / KNOB_MAX_TRAVEL);
+      currentMoveRef.current = { nx, ny };
+
+      const isMoving = Math.hypot(nx, ny) > 0.08;
+      const sprinting = sprintActiveRef.current && isMoving && !crouching;
       onMove(nx, ny, sprinting);
     },
     [crouching, onMove]
@@ -121,8 +145,8 @@ export default function MobileControls({
   const resetJoystick = useCallback(() => {
     joyTouchIdRef.current = null;
     joyMouseDownRef.current = false;
+    currentMoveRef.current = { nx: 0, ny: 0 };
     setKnobOffset({ x: 0, y: 0 });
-    setIsSprinting(false);
     onMove(0, 0, false);
   }, [onMove]);
 
@@ -376,7 +400,7 @@ export default function MobileControls({
           updateJoystickFromClient(e.clientX, e.clientY);
         }}
         className={`pointer-events-auto fixed bottom-5 left-5 sm:bottom-7 sm:left-7 rounded-full flex items-center justify-center transition-colors ${
-          isSprinting
+          sprintActive
             ? 'bg-cyan-400/15 border-2 border-cyan-300/75'
             : 'bg-[#090d0c]/45 border border-[#d8f3ff]/25'
         }`}
@@ -387,16 +411,6 @@ export default function MobileControls({
         }}
         aria-label="Movement virtual joystick"
       >
-        <div
-          className={`absolute rounded-full border border-dashed pointer-events-none ${
-            isSprinting ? 'border-cyan-300/65' : 'border-[#d8f3ff]/15'
-          }`}
-          style={{
-            width: JOYSTICK_RADIUS * 2 * SPRINT_THRESHOLD,
-            height: JOYSTICK_RADIUS * 2 * SPRINT_THRESHOLD,
-          }}
-        />
-
         <div className="absolute top-2 w-0.5 h-2 bg-[#d8f3ff]/25 pointer-events-none" />
         <div className="absolute bottom-2 w-0.5 h-2 bg-[#d8f3ff]/25 pointer-events-none" />
         <div className="absolute left-2 h-0.5 w-2 bg-[#d8f3ff]/25 pointer-events-none" />
@@ -404,7 +418,7 @@ export default function MobileControls({
 
         <div
           className={`w-12 h-12 rounded-full border pointer-events-none ${
-            isSprinting
+            sprintActive
               ? 'bg-cyan-300/35 border-cyan-100/75'
               : 'bg-[#d8f3ff]/15 border-[#d8f3ff]/50'
           }`}
@@ -558,7 +572,7 @@ export default function MobileControls({
         </div>
       )}
 
-      {/* Dedicated Minimalist Circular Crouch Button (bottom: 24px, right: 24px) */}
+      {/* Dedicated Circular Crouch Button (bottom: 24px, right: 24px) */}
       <button
         type="button"
         onTouchStart={(e) => {
@@ -586,7 +600,7 @@ export default function MobileControls({
           if (performance.now() - lastCrouchTouchRef.current < 500) return;
           onToggleCrouch();
         }}
-        className={`pointer-events-auto z-50 fixed bottom-[24px] right-[24px] w-14 h-14 min-w-[56px] min-h-[56px] rounded-full flex items-center justify-center border transition-opacity duration-150 cursor-pointer ${
+        className={`pointer-events-auto z-50 fixed bottom-[24px] right-[24px] w-14 h-14 min-w-[56px] min-h-[56px] rounded-full flex flex-col items-center justify-center gap-0.5 border transition-opacity duration-150 cursor-pointer ${
           crouching
             ? 'bg-emerald-950/80 border-emerald-300/80 text-emerald-100'
             : 'bg-[#070b0d]/80 border-[#d8f3ff]/45 text-[#e8f6f9]'
@@ -598,8 +612,92 @@ export default function MobileControls({
         aria-label={crouching ? t.hide : t.crouch}
         aria-pressed={crouching}
       >
-        <ChevronsDown className="w-6 h-6 pointer-events-none" aria-hidden="true" />
+        <ChevronsDown className="w-5 h-5 pointer-events-none" aria-hidden="true" />
+        <span className="font-mono text-[9px] font-semibold tracking-wider whitespace-nowrap pointer-events-none">
+          {crouching ? t.hide : t.crouch}
+        </span>
       </button>
+
+      {/* Dedicated Circular Sprint Button (bottom: 88px, right: 24px) */}
+      <button
+        type="button"
+        onTouchStart={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          lastSprintTouchRef.current = performance.now();
+          handleToggleSprint();
+        }}
+        onTouchMove={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onTouchEnd={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onTouchCancel={(e) => {
+          e.stopPropagation();
+        }}
+        onMouseDown={(e) => {
+          e.stopPropagation();
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (performance.now() - lastSprintTouchRef.current < 500) return;
+          handleToggleSprint();
+        }}
+        className={`pointer-events-auto z-50 fixed bottom-[88px] right-[24px] w-14 h-14 min-w-[56px] min-h-[56px] rounded-full flex flex-col items-center justify-center gap-0.5 border transition-all duration-150 cursor-pointer ${
+          sprintActive
+            ? 'bg-cyan-950/85 border-cyan-300/90 text-cyan-100 shadow-[0_0_12px_rgba(34,211,238,0.35)]'
+            : 'bg-[#070b0d]/80 border-[#d8f3ff]/45 text-[#e8f6f9]'
+        }`}
+        style={{
+          opacity: sprintActive ? 0.95 : 0.6,
+          touchAction: 'manipulation',
+        }}
+        aria-label={t.sprint}
+        aria-pressed={sprintActive}
+      >
+        <Zap className="w-5 h-5 pointer-events-none" aria-hidden="true" />
+        <span className="font-mono text-[9px] font-semibold tracking-wider whitespace-nowrap pointer-events-none">
+          {t.sprint}
+        </span>
+      </button>
+
+      {/* Optional Jump Button (bottom: 152px, right: 24px) */}
+      {onJump && (
+        <button
+          type="button"
+          onTouchStart={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onJump();
+          }}
+          onTouchMove={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onTouchEnd={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            onJump();
+          }}
+          className="pointer-events-auto z-50 fixed bottom-[152px] right-[24px] w-14 h-14 min-w-[56px] min-h-[56px] rounded-full flex flex-col items-center justify-center gap-0.5 border border-[#d8f3ff]/45 bg-[#070b0d]/80 text-[#e8f6f9] active:bg-cyan-900/60 active:border-cyan-300/80 cursor-pointer"
+          style={{
+            opacity: 0.6,
+            touchAction: 'manipulation',
+          }}
+          aria-label={t.jump}
+        >
+          <ArrowUp className="w-5 h-5 pointer-events-none" aria-hidden="true" />
+          <span className="font-mono text-[9px] font-semibold tracking-wider whitespace-nowrap pointer-events-none">
+            {t.jump}
+          </span>
+        </button>
+      )}
     </div>
   );
 }

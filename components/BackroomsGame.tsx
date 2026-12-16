@@ -311,6 +311,7 @@ export default function BackroomsGame() {
           onToggleFlashlight={handleToggleFlashlight}
           onToggleCrouch={handleToggleCrouch}
           onToggleMap={handleToggleMap}
+          onJump={() => engineRef.current?.triggerJump()}
           onInteract={handleInteract}
           onThrow={handleThrow}
           onThrowFlare={handleThrowFlare}
