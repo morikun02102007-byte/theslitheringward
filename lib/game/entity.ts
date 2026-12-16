@@ -1388,10 +1388,333 @@ export function createJumpscareGrabHands(textures: ProceduralTextureSet): Jumpsc
   };
 }
 
+function createNightmareEyeTexture(isCataract: boolean): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  const r = size * 0.5;
+
+  // Jaundiced dirty corpse sclera fading to clotted blood-crimson at outer corners
+  const scleraGrad = ctx.createRadialGradient(cx, cy, r * 0.18, cx, cy, r);
+  scleraGrad.addColorStop(0, isCataract ? '#9a9a90' : '#ccc3ad');
+  scleraGrad.addColorStop(0.55, isCataract ? '#857d72' : '#b29b8a');
+  scleraGrad.addColorStop(0.84, '#560b0f');
+  scleraGrad.addColorStop(1, '#220204');
+  ctx.fillStyle = scleraGrad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle branching burst eye capillaries creeping inward from corners
+  let seed = isCataract ? 5171 : 8821;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < 34; i++) {
+    const ang = rand() * Math.PI * 2;
+    let px = cx + Math.cos(ang) * r * 0.96;
+    let py = cy + Math.sin(ang) * r * 0.96;
+    ctx.strokeStyle = `rgba(128, 12, 18, ${0.35 + rand() * 0.42})`;
+    ctx.lineWidth = 0.9 + rand() * 1.3;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    for (let s = 0; s < 5; s++) {
+      const inward = Math.atan2(cy - py, cx - px) + (rand() - 0.5) * 1.15;
+      px += Math.cos(inward) * (8 + rand() * 12);
+      py += Math.sin(inward) * (8 + rand() * 12);
+      ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+
+  // Dark limbal ring + ghostly cold pale iris framing a TINY constricted pinprick pupil
+  const irisR = r * 0.235;
+  ctx.fillStyle = '#0c0304';
+  ctx.beginPath();
+  ctx.arc(cx, cy, irisR + 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  const irisGrad = ctx.createRadialGradient(cx, cy, r * 0.04, cx, cy, irisR);
+  if (isCataract) {
+    irisGrad.addColorStop(0, '#9ba098');
+    irisGrad.addColorStop(0.65, '#868b84');
+    irisGrad.addColorStop(1, '#4b4e4a');
+  } else {
+    irisGrad.addColorStop(0, '#9e1916');
+    irisGrad.addColorStop(0.28, '#95acb0');
+    irisGrad.addColorStop(0.88, '#667b80');
+    irisGrad.addColorStop(1, '#1d2224');
+  }
+  ctx.fillStyle = irisGrad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, irisR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Tiny constricted predator pinprick pupil
+  ctx.fillStyle = isCataract ? '#2a2c29' : '#030001';
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.068, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createPlanarEyeballGeo(radius: number, wSeg = 14, hSeg = 10): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(radius, wSeg, hSeg);
+  const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
+  const inv2R = 1 / (radius * 2);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    if (z >= -radius * 0.1) {
+      uv.setXY(i, 0.5 + x * inv2R, 0.5 + y * inv2R);
+    } else {
+      uv.setXY(i, 0.02, 0.02);
+    }
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+
+function sharkSmoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
 /**
- * Monster 3: "The Crimson Human-Headed Great White Shark" (~3.5m muscular Great White torso
- * in slick arterial-veined #6b0505 skin with clearcoat 1.0, tall jagged dorsal fin, sweeping tail,
- * and an uncanny wide-eyed pale-red human head filled with rows of razor-sharp shark teeth).
+ * Sculpted emaciated drowned-corpse skull (+Z forward, +Y up):
+ * Sunken temples, furious furrowed brow overhang, deep orbital caves,
+ * sharp gaunt cheekbones, hollowed cheeks, skeletal nasal bridge, and receded upper jaw.
+ */
+function buildSculptedNightmareSkullGeo(wSeg = 26, hSeg = 20): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(0.32, wSeg, hSeg);
+  const pos = geo.attributes.position;
+
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i) * 0.86;
+    let y = pos.getY(i) * 1.15;
+    let z = pos.getZ(i) * 1.05;
+
+    if (z > -0.02) {
+      const nz = sharkSmoothstep(-0.02, 0.26, z);
+
+      // Sunken temples
+      const templeW =
+        Math.exp(-Math.pow((y - 0.12) / 0.075, 2)) * sharkSmoothstep(0.08, 0.2, Math.abs(x));
+      x *= 1 - 0.18 * templeW * nz;
+      y -= 0.0 * templeW;
+      z -= 0.04 * templeW * nz;
+
+      // Furious overhanging brow ridge + central V-furrow
+      const browBand =
+        Math.exp(-Math.pow((y - 0.165) / 0.042, 2)) * sharkSmoothstep(0.24, 0.04, Math.abs(x));
+      const furrow = -0.036 * Math.exp(-Math.pow(x / 0.036, 2));
+      z += (0.074 + furrow) * browBand * nz;
+      y -= 0.026 * browBand * nz;
+
+      // Deep sunken orbital caves
+      for (const sx of [-1, 1]) {
+        const dx = (x - sx * 0.098) / 0.056;
+        const dy = (y - 0.086) / 0.045;
+        const r2 = dx * dx + dy * dy;
+        if (r2 < 2.2) {
+          const depth = Math.exp(-r2 * 1.55);
+          z -= 0.115 * depth * nz;
+        }
+      }
+
+      // High gaunt zygomatic cheekbones
+      for (const sx of [-1, 1]) {
+        const dx = (x - sx * 0.142) / 0.07;
+        const dy = (y - 0.008) / 0.042;
+        const r2 = dx * dx + dy * dy;
+        const chk = Math.exp(-r2 * 1.6) * nz;
+        z += 0.044 * chk;
+        x += sx * 0.02 * chk;
+      }
+
+      // Hollowed corpse cheeks below cheekbones
+      for (const sx of [-1, 1]) {
+        const dx = (x - sx * 0.148) / 0.075;
+        const dy = (y + 0.075) / 0.07;
+        const r2 = dx * dx + dy * dy;
+        const hol = Math.exp(-r2 * 1.4) * nz;
+        x -= sx * 0.052 * hol;
+        z -= 0.028 * hol;
+      }
+
+      // Skeletal human nasal bridge + concave nasal hollow
+      const rBridge = Math.pow(x / 0.028, 2) + Math.pow((y - 0.058) / 0.044, 2);
+      z += 0.048 * Math.exp(-rBridge * 1.4) * nz;
+      const rNarc = Math.pow(x / 0.03, 2) + Math.pow((y - 0.012) / 0.022, 2);
+      z -= 0.035 * Math.exp(-rNarc * 1.8) * nz;
+
+      // Receded upper mouth arch (exposes upper teeth & dark recessed gums, no clown lips)
+      if (y < -0.015) {
+        const mouthOpen =
+          sharkSmoothstep(-0.015, -0.13, y) * sharkSmoothstep(0.21, 0.02, Math.abs(x));
+        z -= 0.17 * mouthOpen * nz;
+        y += 0.055 * mouthOpen * nz;
+      }
+    }
+
+    if (z < -0.08) {
+      const neckBlend = sharkSmoothstep(-0.08, -0.32, z);
+      x *= 1 + 0.12 * neckBlend;
+      z -= 0.05 * neckBlend;
+    }
+
+    pos.setXYZ(i, x, y + 0.04, z + 0.03);
+  }
+
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Curved serrated Great White blade or needle fang with blood-stained root vertex colors.
+ */
+function buildCurvedRazorToothGeo(
+  height: number,
+  width: number,
+  thickness: number,
+  curveBack: number
+): THREE.BufferGeometry {
+  const nSeg = 4;
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+  const uvs: number[] = [];
+
+  for (let s = 0; s < nSeg; s++) {
+    const t = s / (nSeg - 1);
+    const w = width * (1 - Math.pow(t, 0.82));
+    const th = thickness * (1 - Math.pow(t, 0.88));
+    const zOff = -curveBack * Math.pow(t, 1.65);
+    const y = t * height;
+
+    // Color transition: dark clotted blood root -> stained ivory tip
+    const r = THREE.MathUtils.lerp(0.22, 0.9, Math.min(1, t * 1.55));
+    const g = THREE.MathUtils.lerp(0.02, 0.84, Math.min(1, Math.max(0, (t - 0.12) * 1.45)));
+    const b = THREE.MathUtils.lerp(0.025, 0.72, Math.min(1, Math.max(0, (t - 0.16) * 1.4)));
+
+    if (s === nSeg - 1) {
+      positions.push(0, y, zOff);
+      colors.push(r, g, b);
+      uvs.push(0.5, 1);
+    } else {
+      const pts = [
+        [0, y, zOff + th * 0.65],
+        [w * 0.5, y, zOff],
+        [0, y, zOff - th * 0.45],
+        [-w * 0.5, y, zOff],
+      ];
+      for (let k = 0; k < 4; k++) {
+        positions.push(pts[k][0], pts[k][1], pts[k][2]);
+        colors.push(r, g, b);
+        uvs.push(k / 4, t);
+      }
+    }
+  }
+
+  for (let s = 0; s < nSeg - 2; s++) {
+    const r0 = s * 4;
+    const r1 = (s + 1) * 4;
+    for (let k = 0; k < 4; k++) {
+      const nk = (k + 1) % 4;
+      indices.push(r0 + k, r0 + nk, r1 + nk, r0 + k, r1 + nk, r1 + k);
+    }
+  }
+  const lastRing = (nSeg - 2) * 4;
+  const tipIdx = (nSeg - 1) * 4;
+  for (let k = 0; k < 4; k++) {
+    const nk = (k + 1) % 4;
+    indices.push(lastRing + k, lastRing + nk, tipIdx);
+  }
+  // Base cap
+  indices.push(0, 3, 2, 0, 2, 1);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Hydrodynamic Great White Shark torso with dorsal spinal ridge & lateral caudal keel.
+ */
+function buildSculptedSharkTorsoGeo(wSeg = 20, hSeg = 14): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(0.52, wSeg, hSeg);
+  geo.scale(0.95, 1.04, 2.35);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    const z = pos.getZ(i);
+    // Sharp muscular dorsal spine ridge
+    if (y > 0.15) {
+      const topW = Math.pow((y - 0.15) / 0.39, 3) * (1 - Math.min(1, Math.abs(x) / 0.24));
+      y += 0.045 * Math.max(0, topW);
+    }
+    // Muscular lateral caudal keel tapering toward tail (-Z)
+    if (z < -0.35) {
+      const tailT = Math.min(1, (-0.35 - z) / 0.85);
+      x *= 1 - tailT * 0.22;
+      if (Math.abs(y) < 0.14) {
+        x += Math.sign(x) * 0.036 * tailT;
+      }
+    }
+    pos.setXYZ(i, x, y + 0.48, z + 0.08);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildSculptedMandibleGeo(): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(0.21, 14, 10);
+  geo.scale(0.92, 0.42, 1.24);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+    // Gaunt pointed corpse chin jutting forward & down at front (+Z)
+    if (z > 0.05) {
+      const front = Math.min(1, (z - 0.05) / 0.2);
+      const center = Math.exp(-Math.pow(x / 0.09, 2));
+      y -= 0.035 * front * center;
+      z += 0.032 * front * center;
+    }
+    // Carve inner mouth floor trough
+    if (y > 0.01 && Math.abs(x) < 0.13 && z > -0.1 && z < 0.18) {
+      y -= 0.055 * (1 - Math.abs(x) / 0.13);
+    }
+    x *= 0.96;
+    pos.setXYZ(i, x, y - 0.08, z + 0.17);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Monster 3: "The Crimson Human-Headed Great White Shark" (~3.8m muscular Great White torso
+ * in slick coagulated-blood crimson skin with protruding vertebral ridge, deep gaping gill gashes,
+ * battle-notched fins, and a grafted drowned-corpse human head with sunken pinprick eyes,
+ * collapsed skeletal nostrils, torn cheek tendons, and staggered rows of blood-stained razor teeth).
  */
 export function createCrimsonShark(textures: ProceduralTextureSet): CrimsonSharkRig {
   const root = new THREE.Group();
@@ -1400,6 +1723,7 @@ export function createCrimsonShark(textures: ProceduralTextureSet): CrimsonShark
 
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
+  const localTextures: THREE.Texture[] = [];
 
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
     ensureAoUv1(g);
@@ -1410,19 +1734,23 @@ export function createCrimsonShark(textures: ProceduralTextureSet): CrimsonShark
     materials.push(m);
     return m;
   };
+  const trackTex = <T extends THREE.Texture>(t: T): T => {
+    localTextures.push(t);
+    return t;
+  };
 
   const sharkBodyMat = trackMat(
     new THREE.MeshPhysicalMaterial({
       map: textures.sharkSkinMap,
       normalMap: textures.sharkSkinNormal,
-      normalScale: new THREE.Vector2(1.15, 1.15),
+      normalScale: new THREE.Vector2(1.2, 1.2),
       roughnessMap: textures.sharkSkinRoughness,
-      roughness: 0.9,
+      roughness: 0.85,
       metalness: 0.08,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.07,
+      clearcoatRoughness: 0.05,
       sheen: 0.55,
-      sheenRoughness: 0.3,
+      sheenRoughness: 0.28,
       sheenColor: new THREE.Color(0x991b1b),
     })
   );
@@ -1431,119 +1759,169 @@ export function createCrimsonShark(textures: ProceduralTextureSet): CrimsonShark
     new THREE.MeshPhysicalMaterial({
       map: textures.sharkFaceMap,
       normalMap: textures.sharkFaceNormal,
-      normalScale: new THREE.Vector2(0.9, 0.9),
-      roughness: 0.38,
-      metalness: 0.04,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.12,
-      sheen: 0.45,
-      sheenColor: new THREE.Color(0xb91c1c),
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughness: 0.44,
+      metalness: 0.03,
+      clearcoat: 0.32,
+      clearcoatRoughness: 0.16,
+      sheen: 0.3,
+      sheenColor: new THREE.Color(0x7f1d1d),
     })
   );
 
   const socketMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x090203,
-      roughness: 0.85,
+      color: 0x050102,
+      roughness: 0.72,
       metalness: 0.02,
     })
   );
 
-  const scleraMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: 0xfef2f2,
+  const leftEyeTex = trackTex(createNightmareEyeTexture(false));
+  const rightEyeTex = trackTex(createNightmareEyeTexture(true));
+
+  const leftEyeMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: leftEyeTex,
+      emissiveMap: leftEyeTex,
+      emissive: new THREE.Color(0x4a1616),
+      emissiveIntensity: 0.28,
+      roughness: 0.04,
+      metalness: 0.05,
+    })
+  );
+
+  const rightEyeMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: rightEyeTex,
+      emissiveMap: rightEyeTex,
+      emissive: new THREE.Color(0x3a322d),
+      emissiveIntensity: 0.2,
+      roughness: 0.24,
+      metalness: 0.02,
     })
   );
 
   const pupilMaterial = trackMat(
     new THREE.MeshBasicMaterial({
-      color: 0xff2a2a,
+      color: 0xd7f7ff,
     })
   ) as THREE.MeshBasicMaterial;
 
   const mouthInnerMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x240306,
-      roughness: 0.14,
+      color: 0x1a0204,
+      roughness: 0.12,
       metalness: 0.06,
+    })
+  );
+
+  const wetMeatMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x3b0408,
+      roughness: 0.14,
+      metalness: 0.04,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
     })
   );
 
   const toothMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xe7e2d4,
-      roughness: 0.25,
+      vertexColors: true,
+      roughness: 0.2,
       metalness: 0.08,
     })
   );
 
-  // 1. Muscular Great White Torso (~3.5m total length along Z)
-  const torsoMain = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.52, 16, 12)), sharkBodyMat);
-  torsoMain.scale.set(0.95, 1.04, 2.35);
-  torsoMain.position.set(0, 0.48, 0.08);
+  const stapleMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x3a3230,
+      roughness: 0.36,
+      metalness: 0.88,
+    })
+  );
+
+  // 1. Sculpted Muscular Great White Torso (~3.8m total length along Z)
+  const torsoMain = new THREE.Mesh(trackGeo(buildSculptedSharkTorsoGeo(20, 14)), sharkBodyMat);
   torsoMain.castShadow = true;
   torsoMain.receiveShadow = true;
   bodyPivot.add(torsoMain);
 
+  // Protruding Dorsal Vertebral Spine Bumps along back
+  const vertGeo = trackGeo(new THREE.SphereGeometry(0.045, 7, 6));
+  for (let v = 0; v < 5; v++) {
+    const bump = new THREE.Mesh(vertGeo, v % 2 === 0 ? wetMeatMat : sharkBodyMat);
+    const t = v / 4;
+    bump.scale.set(0.55, 1.05 - t * 0.2, 1.45);
+    bump.position.set(0, 0.96 - t * 0.12, 0.72 - t * 1.15);
+    bodyPivot.add(bump);
+  }
+
   // Muscular Neck Collar seamlessly bridging Great White torso to human head
   const neckCollar = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(0.32, 0.46, 0.62, 14)),
+    trackGeo(new THREE.CylinderGeometry(0.28, 0.45, 0.64, 16)),
     sharkBodyMat
   );
-  neckCollar.rotation.x = Math.PI / 2 - 0.14;
+  neckCollar.rotation.x = Math.PI / 2 - 0.16;
   neckCollar.position.set(0, 0.56, 1.02);
   neckCollar.castShadow = true;
   bodyPivot.add(neckCollar);
 
-  // Gill Slits etched along both sides of neck
-  const gillGeo = trackGeo(new THREE.BoxGeometry(0.03, 0.34, 0.045));
+  // 5 Deep Gaping Tapered Gill Gashes etched along both flanks
+  const gillGeo = trackGeo(new THREE.SphereGeometry(0.18, 8, 6));
+  gillGeo.scale(0.14, 1.0, 0.11);
   [-1, 1].forEach((side) => {
-    for (let g = 0; g < 4; g++) {
-      const gill = new THREE.Mesh(gillGeo, mouthInnerMat);
-      gill.position.set(side * 0.44, 0.48, 0.72 - g * 0.11);
-      gill.rotation.y = side * 0.18;
-      gill.rotation.x = 0.12;
+    for (let g = 0; g < 5; g++) {
+      const gill = new THREE.Mesh(gillGeo, socketMat);
+      gill.position.set(side * (0.455 - g * 0.008), 0.49, 0.80 - g * 0.105);
+      gill.rotation.y = side * 0.16;
+      gill.rotation.x = 0.14;
       bodyPivot.add(gill);
     }
   });
 
-  // Tall Jagged Dorsal Fin (extruded shark silhouette)
+  // Tall Battle-Notched Ragged Dorsal Fin
   const dorsalShape = new THREE.Shape();
   dorsalShape.moveTo(0, 0);
-  dorsalShape.lineTo(0.28, 0.68);
-  dorsalShape.lineTo(0.42, 0.52);
-  dorsalShape.lineTo(0.34, 0.36);
-  dorsalShape.lineTo(0.46, 0.24);
-  dorsalShape.lineTo(0.48, 0);
+  dorsalShape.lineTo(0.3, 0.76);
+  dorsalShape.lineTo(0.42, 0.6);
+  dorsalShape.lineTo(0.33, 0.46); // deep predator bite notch
+  dorsalShape.lineTo(0.45, 0.36);
+  dorsalShape.lineTo(0.36, 0.22); // second ragged tear
+  dorsalShape.lineTo(0.48, 0.14);
+  dorsalShape.lineTo(0.5, 0);
   dorsalShape.closePath();
   const dorsalGeo = trackGeo(
     new THREE.ExtrudeGeometry(dorsalShape, {
-      depth: 0.055,
+      depth: 0.052,
       bevelEnabled: true,
       bevelSegments: 2,
       steps: 1,
-      bevelSize: 0.014,
-      bevelThickness: 0.014,
+      bevelSize: 0.012,
+      bevelThickness: 0.012,
     })
   );
   dorsalGeo.rotateY(Math.PI / 2);
-  dorsalGeo.translate(-0.028, 0, -0.24);
+  dorsalGeo.translate(-0.026, 0, -0.25);
 
   const dorsalFin = new THREE.Mesh(dorsalGeo, sharkBodyMat);
-  dorsalFin.position.set(0, 0.88, 0.05);
+  dorsalFin.position.set(0, 0.91, 0.04);
   dorsalFin.castShadow = true;
   bodyPivot.add(dorsalFin);
 
-  // Swept Pectoral Fins
+  // Swept Battle-Notched Pectoral Fins
   const pecShape = new THREE.Shape();
   pecShape.moveTo(0, 0);
-  pecShape.lineTo(0.74, -0.18);
-  pecShape.lineTo(0.42, -0.34);
-  pecShape.lineTo(0, -0.14);
+  pecShape.lineTo(0.78, -0.18);
+  pecShape.lineTo(0.54, -0.31);
+  pecShape.lineTo(0.46, -0.24);
+  pecShape.lineTo(0.38, -0.35);
+  pecShape.lineTo(0, -0.15);
   pecShape.closePath();
   const pecGeo = trackGeo(
     new THREE.ExtrudeGeometry(pecShape, {
-      depth: 0.04,
+      depth: 0.038,
       bevelEnabled: true,
       bevelSegments: 1,
       bevelSize: 0.01,
@@ -1553,7 +1931,7 @@ export function createCrimsonShark(textures: ProceduralTextureSet): CrimsonShark
 
   [-1, 1].forEach((side) => {
     const pec = new THREE.Mesh(pecGeo, sharkBodyMat);
-    pec.position.set(side * 0.42, 0.32, 0.44);
+    pec.position.set(side * 0.42, 0.32, 0.45);
     pec.rotation.order = 'YXZ';
     pec.rotation.y = side === 1 ? -0.45 : Math.PI + 0.45;
     pec.rotation.z = side * -0.22;
@@ -1562,35 +1940,36 @@ export function createCrimsonShark(textures: ProceduralTextureSet): CrimsonShark
     bodyPivot.add(pec);
   });
 
-  // 2. Articulated Muscular Tail + Crescent Caudal Fin
+  // 2. Articulated Muscular Tail + Asymmetric Heterocercal Caudal Fin
   const tailMid = new THREE.Group();
   tailMid.position.set(0, 0.48, -0.95);
   bodyPivot.add(tailMid);
 
   const tailMidMesh = new THREE.Mesh(
-    trackGeo(new THREE.ConeGeometry(0.36, 1.05, 12)),
+    trackGeo(new THREE.ConeGeometry(0.35, 1.08, 12)),
     sharkBodyMat
   );
   tailMidMesh.rotation.x = -Math.PI / 2;
-  tailMidMesh.position.set(0, 0, -0.42);
-  tailMidMesh.scale.set(0.82, 1.0, 1.08);
+  tailMidMesh.position.set(0, 0, -0.44);
+  tailMidMesh.scale.set(0.8, 1.0, 1.1);
   tailMidMesh.castShadow = true;
   tailMid.add(tailMidMesh);
 
   const tailEnd = new THREE.Group();
-  tailEnd.position.set(0, 0, -0.88);
+  tailEnd.position.set(0, 0, -0.92);
   tailMid.add(tailEnd);
 
   const caudalShape = new THREE.Shape();
   caudalShape.moveTo(0, 0);
-  caudalShape.lineTo(0.38, 0.64);
+  caudalShape.lineTo(0.42, 0.72);
+  caudalShape.lineTo(0.28, 0.22);
   caudalShape.lineTo(0.2, 0.06);
-  caudalShape.lineTo(0.32, -0.48);
+  caudalShape.lineTo(0.34, -0.5);
   caudalShape.lineTo(0, -0.05);
   caudalShape.closePath();
   const caudalGeo = trackGeo(
     new THREE.ExtrudeGeometry(caudalShape, {
-      depth: 0.045,
+      depth: 0.044,
       bevelEnabled: true,
       bevelSegments: 1,
       bevelSize: 0.01,
@@ -1603,87 +1982,179 @@ export function createCrimsonShark(textures: ProceduralTextureSet): CrimsonShark
   caudalFin.castShadow = true;
   tailEnd.add(caudalFin);
 
-  // 3. Uncanny Distorted Pale-Red Human Head grafted onto the Shark Neck
+  // 3. Sculpted Drowned-Corpse Human Head violently grafted onto Shark Neck
   const headGroup = new THREE.Group();
   headGroup.position.set(0, 0.64, 1.24);
   bodyPivot.add(headGroup);
 
-  const skull = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.34, 14, 12)), humanHeadMat);
-  skull.scale.set(0.92, 1.18, 1.05);
-  skull.position.set(0, 0.08, 0.06);
+  const skull = new THREE.Mesh(trackGeo(buildSculptedNightmareSkullGeo(26, 20)), humanHeadMat);
   skull.castShadow = true;
   headGroup.add(skull);
 
-  // Prominent creased human brow & cheekbones
-  const brow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.5, 0.1, 0.26)), humanHeadMat);
-  brow.position.set(0, 0.24, 0.26);
-  headGroup.add(brow);
-
-  // Wide unblinking bulging eyes with tiny hyper-reflective pupils
-  const eyeSocketGeo = trackGeo(new THREE.SphereGeometry(0.085, 10, 10));
-  const scleraGeo = trackGeo(new THREE.SphereGeometry(0.068, 10, 10));
-  const pupilGeo = trackGeo(new THREE.SphereGeometry(0.018, 8, 8));
-
+  // Collapsed Skeletal Dark Twin Nostrils
+  const nostrilGeo = trackGeo(new THREE.SphereGeometry(0.016, 7, 6));
+  nostrilGeo.scale(0.55, 1.55, 1.15);
   [-1, 1].forEach((side) => {
-    const socket = new THREE.Mesh(eyeSocketGeo, socketMat);
-    socket.scale.set(1.08, 1.15, 0.55);
-    socket.position.set(side * 0.145, 0.15, 0.34);
-    headGroup.add(socket);
-
-    const sclera = new THREE.Mesh(scleraGeo, scleraMat);
-    sclera.position.set(side * 0.145, 0.15, 0.356);
-    headGroup.add(sclera);
-
-    const pupil = new THREE.Mesh(pupilGeo, pupilMaterial);
-    pupil.position.set(side * 0.145, 0.15, 0.422);
-    headGroup.add(pupil);
+    const nostril = new THREE.Mesh(nostrilGeo, socketMat);
+    nostril.position.set(side * 0.016, 0.058, 0.348);
+    nostril.rotation.z = side * -0.22;
+    headGroup.add(nostril);
   });
 
-  // Dark Stretched Maw Cavity
+  // Deep Dark Orbital Backings + Bruised Eyelid Folds + Asymmetrical Pinprick / Cataract Eyes
+  const socketBackGeo = trackGeo(new THREE.SphereGeometry(0.054, 10, 8));
+  socketBackGeo.scale(1.05, 0.86, 0.45);
+  const eyelidGeo = trackGeo(new THREE.TorusGeometry(0.046, 0.01, 6, 12, Math.PI * 1.08));
+  const eyeballGeo = trackGeo(createPlanarEyeballGeo(0.042, 14, 10));
+  const glintGeo = trackGeo(new THREE.SphereGeometry(0.0055, 6, 6));
+
+  [-1, 1].forEach((side) => {
+    const socket = new THREE.Mesh(socketBackGeo, socketMat);
+    socket.position.set(side * 0.102, 0.128, 0.258);
+    headGroup.add(socket);
+
+    const upperLid = new THREE.Mesh(eyelidGeo, humanHeadMat);
+    upperLid.position.set(side * 0.102, 0.132, 0.278);
+    upperLid.rotation.z = -Math.PI * 0.04;
+    headGroup.add(upperLid);
+
+    const lowerLid = new THREE.Mesh(eyelidGeo, wetMeatMat);
+    lowerLid.position.set(side * 0.102, 0.124, 0.276);
+    lowerLid.rotation.z = Math.PI - Math.PI * 0.04;
+    headGroup.add(lowerLid);
+
+    const eye = new THREE.Mesh(eyeballGeo, side === -1 ? leftEyeMat : rightEyeMat);
+    eye.position.set(side * 0.102, 0.128, 0.274);
+    if (side === 1) {
+      // Right eye wall-eyed milky cataract drift
+      eye.rotation.set(0.09, -0.18, 0);
+    }
+    headGroup.add(eye);
+
+    const glint = new THREE.Mesh(glintGeo, pupilMaterial);
+    glint.position.set(side * 0.102 + (side === 1 ? -0.006 : 0.002), 0.13, 0.314);
+    headGroup.add(glint);
+  });
+
+  // Abyssal Black Gullet & Recessed Bloody Upper Gum Horseshoe
   const maw = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(0.21, 0.17, 0.34, 10)),
-    mouthInnerMat
+    trackGeo(new THREE.CylinderGeometry(0.18, 0.08, 0.42, 12)),
+    socketMat
   );
-  maw.rotation.x = Math.PI / 2;
-  maw.position.set(0, -0.06, 0.24);
+  maw.rotation.x = Math.PI / 2 + 0.24;
+  maw.position.set(0, -0.045, 0.15);
   headGroup.add(maw);
 
-  // Double rows of Razor-Sharp Great White Shark Teeth (Upper Jaw)
-  const bigToothGeo = trackGeo(new THREE.ConeGeometry(0.024, 0.095, 4));
-  const innerToothGeo = trackGeo(new THREE.ConeGeometry(0.018, 0.072, 4));
-  for (let t = -4; t <= 4; t++) {
-    const tooth = new THREE.Mesh(bigToothGeo, toothMat);
-    tooth.position.set(t * 0.044, -0.005, 0.42 - Math.abs(t) * 0.018);
-    tooth.rotation.x = Math.PI;
-    headGroup.add(tooth);
+  const upperGumGeo = trackGeo(new THREE.TorusGeometry(0.145, 0.018, 6, 16, Math.PI));
+  upperGumGeo.rotateX(Math.PI / 2);
+  const upperGums = new THREE.Mesh(upperGumGeo, wetMeatMat);
+  upperGums.position.set(0, -0.004, 0.175);
+  headGroup.add(upperGums);
 
-    if (Math.abs(t) <= 3) {
-      const inner = new THREE.Mesh(innerToothGeo, toothMat);
-      inner.position.set(t * 0.042, 0.012, 0.375 - Math.abs(t) * 0.016);
-      inner.rotation.x = Math.PI - 0.18;
-      headGroup.add(inner);
-    }
+  // Staggered Jagged Upper Jaw Teeth (Great White serrated blades + inner crooked needle fangs)
+  const bladeToothGeo = trackGeo(buildCurvedRazorToothGeo(0.086, 0.036, 0.013, 0.016));
+  const fangToothGeo = trackGeo(buildCurvedRazorToothGeo(0.094, 0.018, 0.015, 0.025));
+
+  for (let i = 0; i < 11; i++) {
+    if (i === 2 || i === 8) continue; // feral chipped tooth gaps
+    const ta = (i / 10) * 2 - 1;
+    const ang = ta * 1.24;
+    const tooth = new THREE.Mesh(bladeToothGeo, toothMat);
+    tooth.position.set(Math.sin(ang) * 0.148, -0.006, 0.175 + Math.cos(ang) * 0.165);
+    tooth.rotation.set(Math.PI + 0.12 + (i % 2) * 0.08, 0, -ang * 0.35);
+    const sc = (1.1 - Math.abs(ta) * 0.28) * (i % 2 === 0 ? 1.08 : 0.88);
+    tooth.scale.set(sc, sc, sc);
+    headGroup.add(tooth);
+  }
+  for (let i = 0; i < 8; i++) {
+    const ta = (i / 7) * 2 - 1;
+    const ang = ta * 1.15;
+    const fang = new THREE.Mesh(fangToothGeo, toothMat);
+    fang.position.set(Math.sin(ang) * 0.124, 0.008, 0.165 + Math.cos(ang) * 0.142);
+    fang.rotation.set(Math.PI + 0.36, 0, -ang * 0.45);
+    fang.scale.setScalar(0.95);
+    headGroup.add(fang);
   }
 
-  // Hinged Stretched Lipless Human-Shark Lower Jaw
+  // Pharyngeal Throat Fangs lurking deep inside the abyssal gullet
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * Math.PI * 2;
+    const tfang = new THREE.Mesh(fangToothGeo, toothMat);
+    tfang.position.set(Math.cos(ang) * 0.085, -0.045 + Math.sin(ang) * 0.072, 0.11);
+    tfang.rotation.set(Math.PI * 0.45, 0, ang + Math.PI / 2);
+    tfang.scale.setScalar(0.76);
+    headGroup.add(tfang);
+  }
+
+  // Torn Crimson Cheek Tendons bridging upper maxilla to lower jaw
+  const tendonGeo = trackGeo(new THREE.CylinderGeometry(0.011, 0.007, 0.24, 6));
+  [-1, 1].forEach((side) => {
+    for (let k = 0; k < 2; k++) {
+      const tendon = new THREE.Mesh(tendonGeo, wetMeatMat);
+      tendon.position.set(side * (0.145 + k * 0.012), -0.085, 0.175 - k * 0.028);
+      tendon.rotation.set(-0.22, 0, side * 0.14);
+      headGroup.add(tendon);
+    }
+  });
+
+  // Unhinged Hinged Lower Jaw (Screaming Mandible)
   const jawPivot = new THREE.Group();
-  jawPivot.position.set(0, -0.08, 0.14);
+  jawPivot.position.set(0, -0.055, 0.08);
   headGroup.add(jawPivot);
 
-  const lowerJaw = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.4, 0.13, 0.34)), humanHeadMat);
-  lowerJaw.position.set(0, -0.09, 0.15);
+  const lowerJaw = new THREE.Mesh(trackGeo(buildSculptedMandibleGeo()), humanHeadMat);
   lowerJaw.castShadow = true;
   jawPivot.add(lowerJaw);
 
-  const chin = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.16, 10, 8)), humanHeadMat);
-  chin.scale.set(1.05, 0.85, 0.95);
-  chin.position.set(0, -0.13, 0.25);
-  jawPivot.add(chin);
+  const lowerGumGeo = trackGeo(new THREE.TorusGeometry(0.14, 0.016, 6, 16, Math.PI));
+  lowerGumGeo.rotateX(Math.PI / 2);
+  const lowerGums = new THREE.Mesh(lowerGumGeo, wetMeatMat);
+  lowerGums.position.set(0, -0.022, 0.14);
+  jawPivot.add(lowerGums);
 
-  for (let t = -4; t <= 4; t++) {
-    const tooth = new THREE.Mesh(bigToothGeo, toothMat);
-    tooth.position.set(t * 0.042, -0.01, 0.31 - Math.abs(t) * 0.016);
-    jawPivot.add(tooth);
+  // Staggered Lower Jaw Razor Fangs
+  for (let i = 0; i < 11; i++) {
+    if (i === 5) continue;
+    const ta = (i / 10) * 2 - 1;
+    const ang = ta * 1.2;
+    const lTooth = new THREE.Mesh(i % 2 === 0 ? fangToothGeo : bladeToothGeo, toothMat);
+    lTooth.position.set(Math.sin(ang) * 0.142, -0.015, 0.14 + Math.cos(ang) * 0.185);
+    lTooth.rotation.set(-0.14 + (i % 3) * 0.09, 0, -ang * 0.3);
+    const sc = (1.06 - Math.abs(ta) * 0.24) * (i % 2 === 0 ? 1.06 : 0.86);
+    lTooth.scale.set(sc, sc, sc);
+    jawPivot.add(lTooth);
+  }
+
+  // Lolling Dark Necrotic Tongue + Viscous Bloody Saliva Strands
+  const tongueGeo = trackGeo(new THREE.SphereGeometry(0.044, 9, 7));
+  tongueGeo.scale(0.85, 0.35, 1.85);
+  const tongue = new THREE.Mesh(tongueGeo, mouthInnerMat);
+  tongue.position.set(0.01, -0.018, 0.17);
+  tongue.rotation.set(0.24, 0.08, 0);
+  jawPivot.add(tongue);
+
+  const salivaGeo = trackGeo(new THREE.CylinderGeometry(0.0035, 0.0018, 0.22, 5));
+  for (let s = 0; s < 5; s++) {
+    const strand = new THREE.Mesh(salivaGeo, wetMeatMat);
+    strand.position.set((s - 2) * 0.048, -0.1, 0.26 - Math.abs(s - 2) * 0.015);
+    strand.rotation.z = (s - 2) * 0.06;
+    headGroup.add(strand);
+  }
+
+  // Surgical Graft Collar: Peeled pale skin flaps + rusted metallic staples stitching head to shark neck
+  const flapGeo = trackGeo(new THREE.BoxGeometry(0.085, 0.014, 0.14));
+  const stapleGeo = trackGeo(new THREE.BoxGeometry(0.011, 0.011, 0.05));
+  for (let f = 0; f < 12; f++) {
+    const ang = (f / 12) * Math.PI * 2;
+    const flap = new THREE.Mesh(flapGeo, humanHeadMat);
+    flap.position.set(Math.sin(ang) * 0.24, 0.03 + Math.cos(ang) * 0.26, -0.12);
+    flap.rotation.set(0.28, 0, -ang);
+    headGroup.add(flap);
+
+    const staple = new THREE.Mesh(stapleGeo, stapleMat);
+    staple.position.set(Math.sin(ang) * 0.255, 0.03 + Math.cos(ang) * 0.275, -0.105);
+    staple.rotation.set(0.2 + (f % 2) * 0.25, 0, -ang);
+    headGroup.add(staple);
   }
 
   // 4. Expanding Crimson Floor-Water Ripple Rings (anchored to root at y = 0.016)
@@ -1753,6 +2224,7 @@ export function createCrimsonShark(textures: ProceduralTextureSet): CrimsonShark
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
+      localTextures.forEach((t) => t.dispose());
     },
   };
 }
@@ -1760,7 +2232,7 @@ export function createCrimsonShark(textures: ProceduralTextureSet): CrimsonShark
 /**
  * Animates The Crimson Human-Headed Great White Shark:
  * - submergeAmount: 1.0 = half-submerged dorsal fin + eyes stalking through the linoleum floor;
- *   0.0 = breached into mid-air during violent lunge or jumpscare.
+ *   0.0 = breached into mid-air during violent lunge or jumpscare with startle neck-spasms & unhinged jaw snap.
  */
 export function animateCrimsonShark(
   rig: CrimsonSharkRig,
@@ -1773,30 +2245,42 @@ export function animateCrimsonShark(
   playerWorldY: number,
   playerWorldZ: number
 ): number {
-  const swimFreq = isBreaching ? 15.5 : 4.2 + speed * 1.4;
+  const swimFreq = isBreaching ? 16.5 : 4.2 + speed * 1.4;
   const phase = elapsed * swimFreq;
 
   // Vertical submerge / breach body offset
   const baseBodyY = THREE.MathUtils.lerp(0.68, -0.62, Math.max(0, Math.min(1, submergeAmount)));
-  const heave = isBreaching ? Math.sin(phase * 0.65) * 0.12 : Math.sin(phase * 0.5) * 0.025;
+  const heave = isBreaching ? Math.sin(phase * 0.68) * 0.14 : Math.sin(phase * 0.5) * 0.025;
   rig.bodyPivot.position.y = baseBodyY + heave;
   rig.bodyPivot.rotation.x = pitchAngle;
-  rig.bodyPivot.rotation.z = isBreaching ? Math.sin(phase) * 0.14 : Math.sin(phase * 0.5) * 0.04;
+  rig.bodyPivot.rotation.z = isBreaching ? Math.sin(phase) * 0.16 : Math.sin(phase * 0.5) * 0.04;
 
   // Powerful Great White tail sweep
-  const tailAmp = isBreaching ? 0.38 : 0.22;
+  const tailAmp = isBreaching ? 0.42 : 0.22;
   rig.tailMid.rotation.y = Math.sin(phase) * tailAmp;
-  rig.tailEnd.rotation.y = Math.sin(phase - 0.85) * (tailAmp * 1.35);
+  rig.tailEnd.rotation.y = Math.sin(phase - 0.85) * (tailAmp * 1.38);
 
-  // Unblinking human head locks onto player + violent jaw snap when breaching
+  // Unblinking human head locks onto player + violent startle spasm & unhinged jaw snap when breaching
   rig.headGroup.lookAt(playerWorldX, playerWorldY, playerWorldZ);
-  const sharkStartle = isBreaching ? Math.max(0, Math.sin(elapsed * 25)) : 0;
-  rig.headGroup.scale.set(1 + sharkStartle * 0.11, 1 + sharkStartle * 0.16, 1 + sharkStartle * 0.11);
+  if (isBreaching) {
+    const neckSpasm = Math.sin(elapsed * 37) * Math.cos(elapsed * 19);
+    rig.headGroup.rotateZ(neckSpasm * 0.22);
+    rig.headGroup.rotateX(Math.sin(elapsed * 29) * 0.09);
+  } else {
+    rig.headGroup.rotateZ(Math.sin(elapsed * 1.6) * 0.08);
+  }
+
+  const sharkStartle = isBreaching ? Math.max(0, Math.sin(elapsed * 26)) : 0;
+  rig.headGroup.scale.set(
+    1 + sharkStartle * 0.1,
+    1 + sharkStartle * 0.15,
+    1 + sharkStartle * 0.12
+  );
   rig.pupilMaterial.color.setHex(isBreaching ? 0xff2038 : 0xd7f7ff);
   const jawTarget = isBreaching
-    ? 0.72 + Math.abs(Math.sin(elapsed * 22)) * 0.38
-    : 0.12 + Math.sin(elapsed * 2.8) * 0.04;
-  rig.jawPivot.rotation.x += (jawTarget - rig.jawPivot.rotation.x) * 0.26;
+    ? 0.82 + Math.abs(Math.sin(elapsed * 24)) * 0.34
+    : 0.26 + Math.sin(elapsed * 2.8) * 0.06;
+  rig.jawPivot.rotation.x += (jawTarget - rig.jawPivot.rotation.x) * 0.28;
 
   // Animated floor water ripples while submerged / emerging
   const rippleVisibility = Math.max(0.18, submergeAmount);
@@ -1869,9 +2353,9 @@ function prepareMergedPart(
 
 /**
  * High-Performance 32-Shark Instanced Swarm ("Đàn 32 Con Cá Mập Đỏ"):
- * Renders all 32 sleek blood-red Great White bodies (with tall jagged dorsal fins &
- * GPU sinusoidal tail-swish) + 32 synced pale-red staring human heads + 32 water ripples
- * in just 3 draw calls total for locked 60 FPS on mobile and Vercel.
+ * Renders all 32 sculpted blood-red Great White bodies (with notched dorsal fins, 5 gill gashes,
+ * & GPU sinusoidal tail-swish) + 32 synced drowned-corpse sculpted human skulls with pinprick eyes
+ * and razor fangs + 32 water ripples in just 3 draw calls total for locked 60 FPS on mobile and Vercel.
  */
 export function createCrimsonSharkSwarm(textures: ProceduralTextureSet): CrimsonSharkSwarmRig {
   const root = new THREE.Group();
@@ -1879,44 +2363,44 @@ export function createCrimsonSharkSwarm(textures: ProceduralTextureSet): Crimson
   const headParts: THREE.BufferGeometry[] = [];
 
   // --- 1. Merged Shark Body Geometry (origin at bottom/waterline center; neck at (0, 0.64, 1.24)) ---
-  const torso = new THREE.SphereGeometry(0.52, 12, 9);
-  torso.scale(0.95, 1.04, 2.35);
-  torso.translate(0, 0.48, 0.08);
+  const torso = buildSculptedSharkTorsoGeo(14, 10);
   bodyParts.push(prepareMergedPart(torso, 1.0, 1.0, 1.0));
 
-  const collar = new THREE.CylinderGeometry(0.32, 0.46, 0.62, 10);
-  collar.rotateX(Math.PI / 2 - 0.14);
+  const collar = new THREE.CylinderGeometry(0.28, 0.45, 0.64, 10);
+  collar.rotateX(Math.PI / 2 - 0.16);
   collar.translate(0, 0.56, 1.02);
-  bodyParts.push(prepareMergedPart(collar, 0.96, 0.92, 0.92));
+  bodyParts.push(prepareMergedPart(collar, 0.94, 0.88, 0.88));
 
-  // Tall Jagged Dorsal Fin (slices clearly above water even when submerged)
+  // Tall Battle-Notched Dorsal Fin (slices clearly above water even when submerged)
   const dorsalShape = new THREE.Shape();
   dorsalShape.moveTo(0, 0);
-  dorsalShape.lineTo(0.28, 0.72);
-  dorsalShape.lineTo(0.42, 0.55);
-  dorsalShape.lineTo(0.34, 0.38);
-  dorsalShape.lineTo(0.46, 0.25);
-  dorsalShape.lineTo(0.48, 0);
+  dorsalShape.lineTo(0.3, 0.76);
+  dorsalShape.lineTo(0.42, 0.6);
+  dorsalShape.lineTo(0.33, 0.46);
+  dorsalShape.lineTo(0.45, 0.36);
+  dorsalShape.lineTo(0.36, 0.22);
+  dorsalShape.lineTo(0.48, 0.14);
+  dorsalShape.lineTo(0.5, 0);
   dorsalShape.closePath();
   const dorsal = new THREE.ExtrudeGeometry(dorsalShape, {
-    depth: 0.055,
+    depth: 0.052,
     bevelEnabled: false,
     steps: 1,
   });
   dorsal.rotateY(Math.PI / 2);
-  dorsal.translate(-0.028, 0.88, -0.19);
+  dorsal.translate(-0.026, 0.91, -0.21);
   bodyParts.push(prepareMergedPart(dorsal, 0.92, 0.86, 0.86));
 
   // Swept Pectoral Fins
   const pecShape = new THREE.Shape();
   pecShape.moveTo(0, 0);
-  pecShape.lineTo(0.74, -0.18);
+  pecShape.lineTo(0.76, -0.18);
   pecShape.lineTo(0.42, -0.34);
   pecShape.lineTo(0, -0.14);
   pecShape.closePath();
   [-1, 1].forEach((side) => {
     const pec = new THREE.ExtrudeGeometry(pecShape, {
-      depth: 0.04,
+      depth: 0.038,
       bevelEnabled: false,
       steps: 1,
     });
@@ -1929,43 +2413,44 @@ export function createCrimsonSharkSwarm(textures: ProceduralTextureSet): Crimson
         'YXZ'
       )
     );
-    m.compose(new THREE.Vector3(side * 0.42, 0.32, 0.44), q, new THREE.Vector3(1, 1, 1));
+    m.compose(new THREE.Vector3(side * 0.42, 0.32, 0.45), q, new THREE.Vector3(1, 1, 1));
     pec.applyMatrix4(m);
     bodyParts.push(prepareMergedPart(pec, 0.88, 0.82, 0.82));
   });
 
-  // Gill Slits along neck
+  // 5 Deep Gaping Gill Slits along neck
   [-1, 1].forEach((side) => {
-    for (let g = 0; g < 4; g++) {
-      const gill = new THREE.BoxGeometry(0.03, 0.32, 0.042);
-      gill.rotateY(side * 0.18);
-      gill.rotateX(0.12);
-      gill.translate(side * 0.44, 0.48, 0.72 - g * 0.11);
-      bodyParts.push(prepareMergedPart(gill, 0.18, 0.04, 0.05));
+    for (let g = 0; g < 5; g++) {
+      const gill = new THREE.SphereGeometry(0.17, 6, 5);
+      gill.scale(0.14, 1.0, 0.11);
+      gill.rotateY(side * 0.16);
+      gill.rotateX(0.14);
+      gill.translate(side * (0.455 - g * 0.008), 0.49, 0.80 - g * 0.105);
+      bodyParts.push(prepareMergedPart(gill, 0.12, 0.02, 0.03));
     }
   });
 
   // Muscular Tail Stalk + Crescent Caudal Fin
-  const tailCone = new THREE.ConeGeometry(0.36, 1.05, 10);
+  const tailCone = new THREE.ConeGeometry(0.35, 1.08, 10);
   tailCone.rotateX(-Math.PI / 2);
-  tailCone.scale(0.82, 1.0, 1.08);
-  tailCone.translate(0, 0.48, -1.36);
+  tailCone.scale(0.8, 1.0, 1.1);
+  tailCone.translate(0, 0.48, -1.39);
   bodyParts.push(prepareMergedPart(tailCone, 0.95, 0.92, 0.92));
 
   const caudalShape = new THREE.Shape();
   caudalShape.moveTo(0, 0);
-  caudalShape.lineTo(0.38, 0.66);
+  caudalShape.lineTo(0.42, 0.72);
   caudalShape.lineTo(0.2, 0.06);
-  caudalShape.lineTo(0.32, -0.48);
+  caudalShape.lineTo(0.34, -0.5);
   caudalShape.lineTo(0, -0.05);
   caudalShape.closePath();
   const caudal = new THREE.ExtrudeGeometry(caudalShape, {
-    depth: 0.045,
+    depth: 0.044,
     bevelEnabled: false,
     steps: 1,
   });
   caudal.rotateY(Math.PI / 2);
-  caudal.translate(-0.022, 0.48, -1.84);
+  caudal.translate(-0.022, 0.48, -1.86);
   bodyParts.push(prepareMergedPart(caudal, 0.9, 0.84, 0.84));
 
   const mergedBodyGeo = BufferGeometryUtils.mergeGeometries(bodyParts, false);
@@ -1982,9 +2467,9 @@ export function createCrimsonSharkSwarm(textures: ProceduralTextureSet): Crimson
   const bodyMat = new THREE.MeshStandardMaterial({
     map: textures.sharkSkinMap,
     normalMap: textures.sharkSkinNormal,
-    normalScale: new THREE.Vector2(1.1, 1.1),
+    normalScale: new THREE.Vector2(1.15, 1.15),
     roughnessMap: textures.sharkSkinRoughness,
-    roughness: 0.34,
+    roughness: 0.3,
     metalness: 0.08,
     vertexColors: true,
   });
@@ -2002,7 +2487,7 @@ float tailFactor = clamp((0.35 - transformed.z) / 2.25, 0.0, 1.0);
 transformed.x += sin(aSwimState.x + max(0.0, 0.35 - transformed.z) * 1.95) * aSwimState.y * tailFactor * tailFactor;`
       );
   };
-  bodyMat.customProgramCacheKey = () => 'shark_swarm_body_v1';
+  bodyMat.customProgramCacheKey = () => 'shark_swarm_body_v2';
 
   const bodyMesh = new THREE.InstancedMesh(mergedBodyGeo, bodyMat, SHARK_SWARM_COUNT);
   bodyMesh.frustumCulled = false;
@@ -2010,58 +2495,87 @@ transformed.x += sin(aSwimState.x + max(0.0, 0.35 - transformed.z) * 1.95) * aSw
   bodyMesh.receiveShadow = false;
   root.add(bodyMesh);
 
-  // --- 2. Merged Distorted Pale-Red Human Head Geometry (neck pivot at origin) ---
-  // aPartKind: 0 = textured pale-red skin, 1 = staring white sclera, 2 = crimson pupil, 3 = teeth/sockets/maw
-  const skull = new THREE.SphereGeometry(0.34, 12, 9);
-  skull.scale(0.92, 1.18, 1.05);
-  skull.translate(0, 0.08, 0.06);
+  // --- 2. Merged Sculpted Drowned-Corpse Human Head Geometry (neck pivot at origin) ---
+  // aPartKind: 0 = drowned pale-grey skin, 1 = bloodshot sclera, 2 = pinpoint iris glint, 3 = teeth/sockets/maw/gums
+  const skull = buildSculptedNightmareSkullGeo(16, 12);
   headParts.push(prepareMergedPart(skull, 1.0, 1.0, 1.0, 0.0));
 
-  const brow = new THREE.BoxGeometry(0.5, 0.1, 0.26);
-  brow.translate(0, 0.24, 0.26);
-  headParts.push(prepareMergedPart(brow, 0.94, 0.9, 0.9, 0.0));
-
+  // Collapsed skeletal twin nostrils
   [-1, 1].forEach((side) => {
-    const socket = new THREE.SphereGeometry(0.085, 8, 7);
-    socket.scale(1.08, 1.15, 0.55);
-    socket.translate(side * 0.145, 0.15, 0.34);
-    headParts.push(prepareMergedPart(socket, 0.06, 0.015, 0.02, 3.0));
-
-    const sclera = new THREE.SphereGeometry(0.068, 8, 7);
-    sclera.translate(side * 0.145, 0.15, 0.356);
-    headParts.push(prepareMergedPart(sclera, 0.98, 0.92, 0.92, 1.0));
-
-    const pupil = new THREE.SphereGeometry(0.019, 6, 6);
-    pupil.translate(side * 0.145, 0.15, 0.422);
-    headParts.push(prepareMergedPart(pupil, 1.0, 0.14, 0.14, 2.0));
+    const nostril = new THREE.SphereGeometry(0.016, 5, 5);
+    nostril.scale(0.55, 1.55, 1.15);
+    nostril.translate(side * 0.016, 0.058, 0.348);
+    headParts.push(prepareMergedPart(nostril, 0.03, 0.006, 0.008, 3.0));
   });
 
-  const maw = new THREE.CylinderGeometry(0.21, 0.17, 0.34, 8);
-  maw.rotateX(Math.PI / 2);
-  maw.translate(0, -0.06, 0.24);
-  headParts.push(prepareMergedPart(maw, 0.11, 0.015, 0.025, 3.0));
+  // Deep orbital sockets + smaller sunken bloodshot eyes + tiny pinprick glare pupils
+  [-1, 1].forEach((side) => {
+    const socket = new THREE.SphereGeometry(0.054, 8, 6);
+    socket.scale(1.05, 0.86, 0.45);
+    socket.translate(side * 0.102, 0.128, 0.258);
+    headParts.push(prepareMergedPart(socket, 0.04, 0.008, 0.01, 3.0));
 
-  const lowerJaw = new THREE.BoxGeometry(0.4, 0.13, 0.34);
-  lowerJaw.rotateX(0.32);
-  lowerJaw.translate(0, -0.18, 0.27);
-  headParts.push(prepareMergedPart(lowerJaw, 0.92, 0.88, 0.88, 0.0));
+    const sclera = new THREE.SphereGeometry(0.042, 8, 7);
+    sclera.translate(side * 0.102, 0.128, 0.274);
+    headParts.push(
+      prepareMergedPart(
+        sclera,
+        side === -1 ? 0.88 : 0.65,
+        side === -1 ? 0.78 : 0.62,
+        side === -1 ? 0.68 : 0.56,
+        1.0
+      )
+    );
 
-  const chin = new THREE.SphereGeometry(0.16, 8, 7);
-  chin.scale(1.05, 0.85, 0.95);
-  chin.translate(0, -0.22, 0.36);
-  headParts.push(prepareMergedPart(chin, 0.92, 0.88, 0.88, 0.0));
+    const pupil = new THREE.SphereGeometry(0.012, 6, 5);
+    pupil.translate(side * 0.102 + (side === 1 ? -0.006 : 0), 0.128, 0.312);
+    headParts.push(
+      prepareMergedPart(pupil, side === -1 ? 0.92 : 0.55, 0.12, 0.12, 2.0)
+    );
+  });
 
-  // Double rows of razor-sharp shark teeth
-  for (let t = -4; t <= 4; t++) {
-    const upTooth = new THREE.ConeGeometry(0.024, 0.095, 4);
-    upTooth.rotateX(Math.PI);
-    upTooth.translate(t * 0.044, -0.005, 0.42 - Math.abs(t) * 0.018);
-    headParts.push(prepareMergedPart(upTooth, 0.93, 0.9, 0.82, 3.0));
+  // Abyssal maw + recessed bloody upper gums
+  const maw = new THREE.CylinderGeometry(0.18, 0.08, 0.42, 8);
+  maw.rotateX(Math.PI / 2 + 0.24);
+  maw.translate(0, -0.045, 0.15);
+  headParts.push(prepareMergedPart(maw, 0.06, 0.006, 0.01, 3.0));
 
-    const lowTooth = new THREE.ConeGeometry(0.022, 0.088, 4);
-    lowTooth.rotateX(0.28);
-    lowTooth.translate(t * 0.042, -0.12, 0.41 - Math.abs(t) * 0.016);
-    headParts.push(prepareMergedPart(lowTooth, 0.93, 0.9, 0.82, 3.0));
+  const upperGums = new THREE.TorusGeometry(0.145, 0.018, 5, 10, Math.PI);
+  upperGums.rotateX(Math.PI / 2);
+  upperGums.translate(0, -0.004, 0.175);
+  headParts.push(prepareMergedPart(upperGums, 0.25, 0.02, 0.03, 3.0));
+
+  // Unhinged screaming mandible
+  const lowerJaw = buildSculptedMandibleGeo();
+  lowerJaw.rotateX(0.68);
+  lowerJaw.translate(0, -0.08, 0.08);
+  headParts.push(prepareMergedPart(lowerJaw, 0.94, 0.9, 0.88, 0.0));
+
+  // Torn cheek tendons & surgical graft staples
+  [-1, 1].forEach((side) => {
+    const tendon = new THREE.CylinderGeometry(0.011, 0.007, 0.24, 5);
+    tendon.rotateX(-0.22);
+    tendon.rotateZ(side * 0.14);
+    tendon.translate(side * 0.145, -0.085, 0.175);
+    headParts.push(prepareMergedPart(tendon, 0.26, 0.02, 0.03, 3.0));
+  });
+
+  // Staggered Razor Shark Teeth (upper + lower unhinged mandible)
+  for (let i = 0; i < 9; i++) {
+    if (i === 2) continue;
+    const ta = (i / 8) * 2 - 1;
+    const ang = ta * 1.2;
+    const upTooth = new THREE.ConeGeometry(0.018, 0.086, 4);
+    upTooth.rotateX(Math.PI + 0.14);
+    upTooth.rotateZ(-ang * 0.35);
+    upTooth.translate(Math.sin(ang) * 0.148, -0.006, 0.175 + Math.cos(ang) * 0.165);
+    headParts.push(prepareMergedPart(upTooth, 0.88, 0.82, 0.72, 3.0));
+
+    const lowTooth = new THREE.ConeGeometry(0.016, 0.082, 4);
+    lowTooth.rotateX(0.46);
+    lowTooth.rotateZ(-ang * 0.3);
+    lowTooth.translate(Math.sin(ang) * 0.142, -0.175, 0.155 + Math.cos(ang) * 0.17);
+    headParts.push(prepareMergedPart(lowTooth, 0.88, 0.82, 0.72, 3.0));
   }
 
   const mergedHeadGeo = BufferGeometryUtils.mergeGeometries(headParts, false);
@@ -2073,9 +2587,9 @@ transformed.x += sin(aSwimState.x + max(0.0, 0.35 - transformed.z) * 1.95) * aSw
   const headMat = new THREE.MeshStandardMaterial({
     map: textures.sharkFaceMap,
     normalMap: textures.sharkFaceNormal,
-    normalScale: new THREE.Vector2(0.85, 0.85),
-    roughness: 0.36,
-    metalness: 0.04,
+    normalScale: new THREE.Vector2(0.95, 0.95),
+    roughness: 0.42,
+    metalness: 0.03,
     vertexColors: true,
   });
   headMat.onBeforeCompile = (shader) => {
@@ -2108,11 +2622,11 @@ if (vPartKind > 0.5) {
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
 if (vPartKind > 0.75 && vPartKind < 2.5) {
-  totalEmissiveRadiance += vColor.rgb * (vPartKind > 1.5 ? 0.92 : 0.28);
+  totalEmissiveRadiance += vColor.rgb * (vPartKind > 1.5 ? 0.75 : 0.18);
 }`
       );
   };
-  headMat.customProgramCacheKey = () => 'shark_swarm_head_v1';
+  headMat.customProgramCacheKey = () => 'shark_swarm_head_v2';
 
   const headMesh = new THREE.InstancedMesh(mergedHeadGeo, headMat, SHARK_SWARM_COUNT);
   headMesh.frustumCulled = false;
@@ -2187,12 +2701,14 @@ export function updateSharkSwarmInstance(
   // GPU tail-swish attribute
   rig.swimStateAttr.setXY(index, swimPhase, tailAmp);
 
-  // Synced Staring Pale-Red Human Head at neck pivot (0, 0.64, 1.24)
+  // Synced Staring Drowned-Corpse Human Head at neck pivot (0, 0.64, 1.24)
   _swarmHeadLocal.set(0, 0.64 * scale, 1.24 * scale).applyQuaternion(_swarmQuat).add(_swarmPos);
+  const breachTwitch =
+    clampedSub < 0.45 ? Math.sin(swimPhase * 2.1 + index * 1.7) * 0.14 : Math.sin(swimPhase * 0.35 + index) * 0.05;
   _swarmHeadEuler.set(
     pitch * 0.55 + headPitch,
     yaw + yawSwish + headYawDiff,
-    roll * 0.5,
+    roll * 0.5 + breachTwitch,
     'YXZ'
   );
   _swarmHeadQuat.setFromEuler(_swarmHeadEuler);
@@ -2208,137 +2724,368 @@ export function updateSharkSwarmInstance(
   rig.rippleMesh.setMatrixAt(index, _swarmMat);
 }
 
+function buildSculptedPiranhaTorsoGeo(uSegs = 20, vSegs = 14): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(1, uSegs, vSegs);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const count = pos.count;
+  const colors = new Float32Array(count * 3);
+  const kinds = new Float32Array(count);
+
+  const smooth = (e0: number, e1: number, x: number): number => {
+    const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0 + 1e-6)));
+    return t * t * (3 - 2 * t);
+  };
+
+  for (let i = 0; i < count; i++) {
+    const x0 = pos.getX(i);
+    const y0 = pos.getY(i); // -1 belly .. +1 dorsal
+    const z0 = pos.getZ(i); // -1 tail .. +1 snout
+
+    const tTail = smooth(-1.05, -0.15, z0);
+    let w = 0.085 + 0.072 * Math.sin(Math.max(0, Math.min(1, (z0 + 1) * 0.5)) * Math.PI);
+    if (z0 > 0.32) {
+      w *= 1 + 0.18 * smooth(0.32, 0.72, z0) * (1 - 0.32 * smooth(0.72, 1.02, z0));
+    }
+    w *= 0.24 + 0.76 * tTail;
+    if (y0 > 0.48) w *= 0.62;
+    else if (y0 < -0.48) w *= 0.42;
+
+    const dorsalHump = 0.105 * Math.exp(-Math.pow(z0 - 0.14, 2) / 0.15);
+    const bellyDrop = 0.092 * Math.exp(-Math.pow(z0 - 0.08, 2) / 0.18);
+    const hProf =
+      (0.06 + 0.17 * Math.sin(Math.max(0, Math.min(1, (z0 + 1) * 0.5)) * Math.PI)) *
+      (0.34 + 0.66 * tTail);
+
+    let nx = x0 * w;
+    let ny = y0 > 0 ? y0 * (hProf + dorsalHump) : y0 * (hProf + bellyDrop);
+    let nz = z0 * 0.38;
+
+    // Angry orbital brow ridges over eye sockets
+    if (z0 > 0.32 && y0 > 0.05) {
+      const brow =
+        0.026 * Math.exp(-Math.pow(nz - 0.21, 2) / 0.0028) * smooth(0.22, 0.75, Math.abs(x0));
+      nx += Math.sign(x0) * brow;
+      ny += 0.016 * Math.exp(-Math.pow(nz - 0.21, 2) / 0.0032);
+    }
+
+    // Deep orbital socket craters around (y = 0.055, z = 0.22)
+    const eyeDist = Math.hypot(nz - 0.22, ny - 0.055);
+    let inSocket = 0;
+    if (eyeDist < 0.052 && Math.abs(x0) > 0.32) {
+      const pit = smooth(0.044, 0.01, eyeDist);
+      const rim = Math.exp(-Math.pow(eyeDist - 0.04, 2) / 0.00014);
+      nx -= Math.sign(x0) * (0.03 * pit - 0.01 * rim);
+      inSocket = pit;
+    }
+
+    // Hollow cavernous upper mouth notch at front-bottom
+    let inMouth = 0;
+    if (nz > 0.12 && ny < 0.04) {
+      const lipRim = smooth(0.072, 0.016, Math.abs(nx));
+      const mouthDepth = smooth(0.12, 0.34, nz) * smooth(0.036, -0.1, ny);
+      if (ny < 0.01) {
+        nz -= 0.12 * mouthDepth * lipRim;
+        ny += 0.058 * mouthDepth * lipRim;
+        inMouth = mouthDepth * lipRim;
+      }
+    }
+
+    // Deep sunken flank bite-wound cavity exposing ribs
+    const flankD = Math.hypot((nz + 0.01) / 0.115, (ny + 0.005) / 0.078);
+    let inWound = 0;
+    if (flankD < 1.0 && Math.abs(x0) > 0.45) {
+      inWound = smooth(1.0, 0.35, flankD);
+      nx -= Math.sign(x0) * 0.032 * inWound;
+    }
+
+    // Gill slash behind cheek
+    const gillBand =
+      Math.exp(-Math.pow(nz - 0.12, 2) / 0.00055) *
+      smooth(0.15, 0.72, Math.abs(x0)) *
+      smooth(0.12, -0.09, ny);
+    nx -= Math.sign(x0) * 0.028 * gillBand;
+
+    pos.setXYZ(i, nx, ny, nz);
+
+    // Abyssal black-plum dorsal hump -> bruised burgundy flanks -> wet blood-crimson belly
+    const yNorm = Math.max(-1, Math.min(1, ny / 0.22));
+    const dorsalMask = smooth(-0.1, 0.78, yNorm);
+    const bellyMask = smooth(0.15, -0.82, yNorm);
+    let r = THREE.MathUtils.lerp(0.24, 0.03, dorsalMask);
+    let g = THREE.MathUtils.lerp(0.022, 0.016, dorsalMask);
+    let b = THREE.MathUtils.lerp(0.03, 0.026, dorsalMask);
+
+    r = THREE.MathUtils.lerp(r, 0.52, bellyMask * 0.85);
+    g = THREE.MathUtils.lerp(g, 0.026, bellyMask * 0.85);
+    b = THREE.MathUtils.lerp(b, 0.024, bellyMask * 0.85);
+
+    const cavityDark = Math.max(inSocket * 0.7, inMouth * 0.9, gillBand * 0.8, inWound * 0.55);
+    r = THREE.MathUtils.lerp(r, 0.08, cavityDark);
+    g = THREE.MathUtils.lerp(g, 0.008, cavityDark);
+    b = THREE.MathUtils.lerp(b, 0.012, cavityDark);
+
+    colors[i * 3] = r;
+    colors[i * 3 + 1] = g;
+    colors[i * 3 + 2] = b;
+    kinds[i] = inMouth > 0.55 ? 3.0 : 0.0;
+  }
+
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute('aPartKind', new THREE.BufferAttribute(kinds, 1));
+  geo.computeVertexNormals();
+  ensureAoUv1(geo);
+  const nonIndexed = geo.index ? geo.toNonIndexed() : geo.clone();
+  geo.dispose();
+  return nonIndexed;
+}
+
 /**
- * Entity 09-D: Blood-Thirsty Human-Eyed Piranha Swarm (70 Fish = 1 InstancedMesh Draw Call).
- * Grotesque ~0.35m razor-toothed metallic-crimson Piranhas with oversized bloodshot human eyeballs
- * and fast GPU darting tail wiggle (Math.sin(time * 18 + i)).
+ * Entity 09-D: Full-Body Abyssal Mutant Piranha Swarm (70 Fish = 1 InstancedMesh Draw Call).
+ * Sculpts the complete grotesque predator: hunched necrotic spine, exposed broken flank ribs,
+ * ventral saw-keel, gaping torn gills, tattered rayed fins, hollow unhinged U-mandible,
+ * stretched cheek tendons, serrated interlocking fangs, and sunken bloodshot human eyes.
  */
 export function createPiranhaSwarm(textures: ProceduralTextureSet): PiranhaSwarmRig {
   const root = new THREE.Group();
   const parts: THREE.BufferGeometry[] = [];
 
   // aPartKind:
-  // 0.0 = metallic-crimson body & fins
-  // 1.0 = oversized bloodshot human sclera
-  // 2.0 = razor-sharp ivory teeth
-  // 3.0 = dark eye socket / mouth maw
-  // 4.0 = staring dark-crimson human iris & pupil
+  // 0.0 = wet abyssal plum-crimson body & tattered fins
+  // 1.0 = jaundiced bloodshot human sclera (GLSL capillary veins)
+  // 2.0 = serrated stained bone teeth, ribs & dorsal/keel spines
+  // 3.0 = dark bruised socket rim / gullet / raw flank flesh / gill filaments / jaw tendons
+  // 4.0 = eerie pale corpse human iris
+  // 5.0 = jet-black constricted pinprick pupil
 
-  // 1. Deep-Bellied Razor-Finned Metallic-Crimson Torso (canonical ~1.0m length, scaled by ~0.35)
-  const body = new THREE.SphereGeometry(0.18, 9, 7);
-  body.scale(0.64, 1.18, 1.95);
-  body.translate(0, 0, -0.02);
-  parts.push(prepareMergedPart(body, 0.92, 0.13, 0.17, 0.0));
+  // 1. Sculpted Compressed Discoid Piranha Torso (already has color + aPartKind)
+  const torso = buildSculptedPiranhaTorsoGeo(20, 14);
+  if (!torso.attributes.uv) {
+    torso.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(torso.attributes.position.count * 2), 2));
+  }
+  const torsoKeep = new Set(['position', 'normal', 'uv', 'uv1', 'color', 'aPartKind']);
+  for (const attrName of Object.keys(torso.attributes)) {
+    if (!torsoKeep.has(attrName)) torso.deleteAttribute(attrName);
+  }
+  parts.push(torso);
 
-  // Heavy Bulldog Cranium & Protruding Underslung Jaw
-  const snout = new THREE.SphereGeometry(0.125, 8, 7);
-  snout.scale(0.78, 0.92, 1.05);
-  snout.translate(0, 0.02, 0.24);
-  parts.push(prepareMergedPart(snout, 0.85, 0.11, 0.15, 0.0));
+  // 2. Hollow U-Shaped Prognathous Lower Mandible swung wide open + Wet Tongue
+  const jawCurvePts: THREE.Vector3[] = [];
+  for (let i = 0; i <= 10; i++) {
+    const ang = -1.35 + (2.7 * i) / 10;
+    jawCurvePts.push(new THREE.Vector3(Math.sin(ang) * 0.068, 0, Math.cos(ang) * 0.115));
+  }
+  const jawTube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(jawCurvePts), 14, 0.022, 6, false);
+  jawTube.rotateX(0.86); // swung open ~50 deg downward
+  jawTube.translate(0, -0.042, 0.21);
+  parts.push(prepareMergedPart(jawTube, 0.32, 0.024, 0.03, 0.0));
 
-  const lowerJaw = new THREE.BoxGeometry(0.145, 0.072, 0.19);
-  lowerJaw.rotateX(0.32);
-  lowerJaw.translate(0, -0.075, 0.28);
-  parts.push(prepareMergedPart(lowerJaw, 0.78, 0.1, 0.14, 0.0));
+  const tongue = new THREE.SphereGeometry(0.044, 7, 5);
+  tongue.scale(0.68, 0.34, 1.35);
+  tongue.rotateX(0.86);
+  tongue.translate(0, -0.055, 0.22);
+  parts.push(prepareMergedPart(tongue, 0.24, 0.012, 0.016, 3.0));
 
-  // Dark Gaping Mouth Cavity
-  const maw = new THREE.CylinderGeometry(0.068, 0.055, 0.14, 7);
-  maw.rotateX(Math.PI / 2);
-  maw.translate(0, -0.022, 0.27);
-  parts.push(prepareMergedPart(maw, 0.1, 0.015, 0.025, 3.0));
+  // Dark Abyssal Gullet Cavity inside open maw
+  const gullet = new THREE.SphereGeometry(0.068, 8, 6);
+  gullet.scale(0.82, 1.02, 1.35);
+  gullet.translate(0, -0.012, 0.16);
+  parts.push(prepareMergedPart(gullet, 0.03, 0.003, 0.006, 3.0));
 
-  // Jagged Crimson-Black Dorsal Fin
-  const dorsalShape = new THREE.Shape();
-  dorsalShape.moveTo(0, 0);
-  dorsalShape.lineTo(0.08, 0.18);
-  dorsalShape.lineTo(0.16, 0.11);
-  dorsalShape.lineTo(0.22, 0.15);
-  dorsalShape.lineTo(0.26, 0);
-  dorsalShape.closePath();
-  const dorsal = new THREE.ExtrudeGeometry(dorsalShape, {
-    depth: 0.016,
-    bevelEnabled: false,
-    steps: 1,
-  });
-  dorsal.rotateY(Math.PI / 2);
-  dorsal.translate(-0.008, 0.17, 0.06);
-  parts.push(prepareMergedPart(dorsal, 0.62, 0.06, 0.09, 0.0));
-
-  // Forked Caudal Tail Fin (whips rapidly via aSwimState)
-  const tailShape = new THREE.Shape();
-  tailShape.moveTo(0, 0);
-  tailShape.lineTo(0.18, 0.19);
-  tailShape.lineTo(0.09, 0.01);
-  tailShape.lineTo(0.17, -0.17);
-  tailShape.lineTo(0, -0.02);
-  tailShape.closePath();
-  const tail = new THREE.ExtrudeGeometry(tailShape, {
-    depth: 0.014,
-    bevelEnabled: false,
-    steps: 1,
-  });
-  tail.rotateY(Math.PI / 2);
-  tail.translate(-0.007, 0.0, -0.34);
-  parts.push(prepareMergedPart(tail, 0.65, 0.07, 0.11, 0.0));
-
-  // Swept Pectoral Fins
-  const pecShape = new THREE.Shape();
-  pecShape.moveTo(0, 0);
-  pecShape.lineTo(0.16, -0.05);
-  pecShape.lineTo(0.08, -0.11);
-  pecShape.lineTo(0, -0.05);
-  pecShape.closePath();
+  // 3. Stretched Torn Crimson Cheek Tendons inside jaw corners
   [-1, 1].forEach((side) => {
-    const pec = new THREE.ExtrudeGeometry(pecShape, {
-      depth: 0.012,
-      bevelEnabled: false,
-      steps: 1,
-    });
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion().setFromEuler(
-      new THREE.Euler(
-        Math.PI / 2 - 0.2,
-        side === 1 ? -0.42 : Math.PI + 0.42,
-        side * -0.25,
-        'YXZ'
-      )
-    );
-    m.compose(new THREE.Vector3(side * 0.095, -0.05, 0.08), q, new THREE.Vector3(1, 1, 1));
-    pec.applyMatrix4(m);
-    parts.push(prepareMergedPart(pec, 0.68, 0.08, 0.12, 0.0));
+    for (let tIdx = 0; tIdx < 2; tIdx++) {
+      const p0 = new THREE.Vector3(side * (0.062 - tIdx * 0.007), 0.005, 0.18 + tIdx * 0.024);
+      const pm = new THREE.Vector3(side * (0.056 - tIdx * 0.007), -0.038, 0.175 + tIdx * 0.02);
+      const p1 = new THREE.Vector3(side * (0.06 - tIdx * 0.007), -0.075 - tIdx * 0.012, 0.205 + tIdx * 0.02);
+      const tendon = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([p0, pm, p1]), 5, 0.0042, 4, false);
+      parts.push(prepareMergedPart(tendon, 0.28, 0.014, 0.018, 3.0));
+    }
   });
 
-  // Interlocking Razor-Sharp Piranha Teeth (Upper & Lower Jaws)
-  for (let t = -2; t <= 2; t++) {
-    const upTooth = new THREE.ConeGeometry(0.013, 0.052, 4);
-    upTooth.rotateX(Math.PI);
-    upTooth.translate(t * 0.028, 0.002, 0.35 - Math.abs(t) * 0.012);
-    parts.push(prepareMergedPart(upTooth, 0.96, 0.94, 0.87, 2.0));
+  // 4. Interlocking Serrated Triangular Piranha Razor Teeth (Upper + Lower + Throat Needles)
+  const nTeeth = 9;
+  for (let i = 0; i < nTeeth; i++) {
+    const ang = -1.2 + (2.4 * i) / (nTeeth - 1);
+    const big = i % 2 === 0;
+    const hUp = big ? 0.044 : 0.03;
+    const upTooth = new THREE.ConeGeometry(big ? 0.015 : 0.011, hUp, 4);
+    upTooth.scale(1.15, 1.0, 0.45);
+    upTooth.rotateX(Math.PI + 0.16);
+    upTooth.rotateY(-ang);
+    upTooth.translate(Math.sin(ang) * 0.064, -0.006 + Math.abs(ang) * 0.006, 0.235 + Math.cos(ang) * 0.095);
+    parts.push(prepareMergedPart(upTooth, 0.88, 0.82, 0.7, 2.0));
 
-    const lowTooth = new THREE.ConeGeometry(0.013, 0.052, 4);
-    lowTooth.rotateX(0.3);
-    lowTooth.translate(t * 0.028, -0.048, 0.365 - Math.abs(t) * 0.012);
-    parts.push(prepareMergedPart(lowTooth, 0.96, 0.94, 0.87, 2.0));
+    const bigLow = i % 2 === 1;
+    const hLow = bigLow ? 0.05 : 0.036;
+    const lowTooth = new THREE.ConeGeometry(bigLow ? 0.016 : 0.012, hLow, 4);
+    lowTooth.scale(1.15, 1.0, 0.45);
+    const lx = Math.sin(ang) * 0.066;
+    const lzLocal = Math.cos(ang) * 0.112;
+    const lyLocal = 0.024;
+    const cosA = Math.cos(0.86);
+    const sinA = Math.sin(0.86);
+    const wy = lyLocal * cosA - lzLocal * sinA - 0.042;
+    const wz = lyLocal * sinA + lzLocal * cosA + 0.21;
+    lowTooth.rotateX(0.32);
+    lowTooth.rotateY(-ang);
+    lowTooth.translate(lx, wy, wz);
+    parts.push(prepareMergedPart(lowTooth, 0.88, 0.82, 0.7, 2.0));
   }
 
-  // Oversized Staring Bloodshot Human Eyeballs (grotesque & disproportionately large)
+  for (let k = 0; k < 4; k++) {
+    const ang = -0.65 + (1.3 * k) / 3;
+    const throatFang = new THREE.ConeGeometry(0.008, 0.03, 4);
+    throatFang.rotateX(-Math.PI * 0.65);
+    throatFang.translate(Math.sin(ang) * 0.032, 0.012, 0.195);
+    parts.push(prepareMergedPart(throatFang, 0.75, 0.65, 0.55, 2.0));
+  }
+
+  // 5. Deeply Sunken Bloodshot Human Eyes + Bruised Socket Rims + Pinprick Pupils
   [-1, 1].forEach((side) => {
-    const socket = new THREE.SphereGeometry(0.064, 7, 6);
-    socket.scale(0.8, 1.05, 0.72);
-    socket.translate(side * 0.082, 0.068, 0.25);
-    parts.push(prepareMergedPart(socket, 0.12, 0.015, 0.02, 3.0));
+    const eyeCenter = new THREE.Vector3(side * 0.064, 0.055, 0.22);
+    const aimDir = new THREE.Vector3(side * 0.44, 0.02, 0.89).normalize();
 
-    const sclera = new THREE.SphereGeometry(0.056, 8, 7);
-    sclera.translate(side * 0.094, 0.072, 0.262);
-    parts.push(prepareMergedPart(sclera, 0.98, 0.86, 0.86, 1.0));
+    const socketRing = new THREE.TorusGeometry(0.024, 0.0055, 6, 12);
+    const qAim = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), aimDir);
+    socketRing.applyQuaternion(qAim);
+    socketRing.translate(
+      eyeCenter.x + aimDir.x * 0.008,
+      eyeCenter.y + aimDir.y * 0.008,
+      eyeCenter.z + aimDir.z * 0.008
+    );
+    parts.push(prepareMergedPart(socketRing, 0.06, 0.008, 0.012, 3.0));
 
-    const iris = new THREE.SphereGeometry(0.027, 6, 6);
-    iris.translate(side * 0.122, 0.074, 0.292);
-    parts.push(prepareMergedPart(iris, 0.78, 0.06, 0.06, 4.0));
+    const sclera = new THREE.SphereGeometry(0.022, 10, 8);
+    sclera.translate(eyeCenter.x, eyeCenter.y, eyeCenter.z);
+    parts.push(prepareMergedPart(sclera, 0.64, 0.58, 0.48, 1.0));
 
-    const pupil = new THREE.SphereGeometry(0.014, 5, 5);
-    pupil.translate(side * 0.132, 0.074, 0.304);
-    parts.push(prepareMergedPart(pupil, 0.02, 0.005, 0.005, 4.0));
+    const iris = new THREE.SphereGeometry(0.008, 7, 6);
+    iris.translate(
+      eyeCenter.x + aimDir.x * 0.017,
+      eyeCenter.y + aimDir.y * 0.017,
+      eyeCenter.z + aimDir.z * 0.017
+    );
+    parts.push(prepareMergedPart(iris, 0.56, 0.6, 0.54, 4.0));
+
+    const pupil = new THREE.SphereGeometry(0.0038, 6, 5);
+    pupil.translate(
+      eyeCenter.x + aimDir.x * 0.022,
+      eyeCenter.y + aimDir.y * 0.022,
+      eyeCenter.z + aimDir.z * 0.022
+    );
+    parts.push(prepareMergedPart(pupil, 0.01, 0.005, 0.008, 5.0));
+  });
+
+  // 6. Exposed Flank Flesh Wounds + Curved Broken Ribs + Flared Gill Flaps & Filaments
+  [-1, 1].forEach((side) => {
+    const wound = new THREE.SphereGeometry(0.068, 8, 6);
+    wound.scale(0.32, 0.95, 1.5);
+    wound.translate(side * 0.048, -0.005, -0.01);
+    parts.push(prepareMergedPart(wound, 0.22, 0.01, 0.014, 3.0));
+
+    for (let r = 0; r < 5; r++) {
+      const zRib = 0.048 - r * 0.028;
+      const pTop = new THREE.Vector3(side * 0.056, 0.048, zRib + 0.012);
+      const pMid = new THREE.Vector3(side * 0.068, 0.0, zRib - 0.014);
+      const pBot = new THREE.Vector3(side * 0.052, r === 2 ? -0.022 : -0.054, zRib - 0.036);
+      const rib = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([pTop, pMid, pBot]), 6, 0.0042, 4, false);
+      parts.push(prepareMergedPart(rib, 0.54, 0.44, 0.34, 2.0));
+    }
+
+    for (let g = 0; g < 3; g++) {
+      const gf = new THREE.BoxGeometry(0.007, 0.072, 0.006);
+      gf.rotateX(0.16);
+      gf.translate(side * (0.072 + g * 0.002), 0.004, 0.118 - g * 0.007);
+      parts.push(prepareMergedPart(gf, 0.28, 0.012, 0.016, 3.0));
+    }
+
+    const opercShape = new THREE.Shape();
+    opercShape.moveTo(0, 0.075);
+    opercShape.lineTo(-0.052, 0.048);
+    opercShape.lineTo(-0.064, -0.018);
+    opercShape.lineTo(-0.032, -0.082);
+    opercShape.lineTo(0, -0.065);
+    opercShape.closePath();
+    const operc = new THREE.ExtrudeGeometry(opercShape, { depth: 0.007, bevelEnabled: false, steps: 1 });
+    operc.rotateY(-Math.PI / 2 - side * 0.24);
+    operc.translate(side * 0.082, 0.004, 0.125);
+    parts.push(prepareMergedPart(operc, 0.22, 0.02, 0.028, 0.0));
+  });
+
+  // 7. Dorsal Spinal Needles & Jagged Ventral Abdominal Keel Saw-Plates
+  for (let s = 0; s < 6; s++) {
+    const t = s / 5;
+    const spine = new THREE.ConeGeometry(0.008, 0.052 - 0.018 * t, 4);
+    spine.rotateX(-0.55 - t * 0.28);
+    spine.translate(0, 0.215 - 0.165 * t, 0.06 - t * 0.38);
+    parts.push(prepareMergedPart(spine, 0.32, 0.12, 0.1, 2.0));
+  }
+  for (let k = 0; k < 7; k++) {
+    const t = k / 6;
+    const scute = new THREE.ConeGeometry(0.011, 0.036, 4);
+    scute.scale(0.38, 1.0, 1.1);
+    scute.rotateX(Math.PI - 0.48);
+    scute.translate(0, -0.195 + 0.08 * Math.pow(t, 1.3), 0.1 - t * 0.32);
+    parts.push(prepareMergedPart(scute, 0.34, 0.12, 0.1, 2.0));
+  }
+
+  // 8. Tattered Ragged Fins (Dorsal, Deeply Forked Caudal Tail, Anal, Pectoral)
+  const dorsalShape = new THREE.Shape();
+  dorsalShape.moveTo(0.01, -0.01);
+  dorsalShape.lineTo(-0.05, 0.165);
+  dorsalShape.lineTo(-0.09, 0.1);
+  dorsalShape.lineTo(-0.135, 0.155);
+  dorsalShape.lineTo(-0.18, 0.08);
+  dorsalShape.lineTo(-0.23, 0.125);
+  dorsalShape.lineTo(-0.265, -0.01);
+  dorsalShape.closePath();
+  const dorsal = new THREE.ExtrudeGeometry(dorsalShape, { depth: 0.009, bevelEnabled: false, steps: 1 });
+  dorsal.rotateY(-Math.PI / 2);
+  dorsal.translate(0.0045, 0.185, 0.01);
+  parts.push(prepareMergedPart(dorsal, 0.22, 0.02, 0.028, 0.0));
+
+  const tailShape = new THREE.Shape();
+  tailShape.moveTo(0.03, 0.025);
+  tailShape.lineTo(-0.18, 0.215);
+  tailShape.lineTo(-0.125, 0.13);
+  tailShape.lineTo(-0.17, 0.085);
+  tailShape.lineTo(-0.08, 0.01);
+  tailShape.lineTo(-0.155, -0.075);
+  tailShape.lineTo(-0.11, -0.13);
+  tailShape.lineTo(-0.175, -0.195);
+  tailShape.lineTo(0.03, -0.025);
+  tailShape.closePath();
+  const tail = new THREE.ExtrudeGeometry(tailShape, { depth: 0.008, bevelEnabled: false, steps: 1 });
+  tail.rotateY(-Math.PI / 2);
+  tail.translate(0.004, 0.01, -0.36);
+  parts.push(prepareMergedPart(tail, 0.24, 0.022, 0.03, 0.0));
+
+  const analShape = new THREE.Shape();
+  analShape.moveTo(0.01, 0.01);
+  analShape.lineTo(-0.04, -0.115);
+  analShape.lineTo(-0.095, -0.072);
+  analShape.lineTo(-0.14, -0.102);
+  analShape.lineTo(-0.2, -0.005);
+  analShape.closePath();
+  const anal = new THREE.ExtrudeGeometry(analShape, { depth: 0.007, bevelEnabled: false, steps: 1 });
+  anal.rotateY(-Math.PI / 2);
+  anal.translate(0.0035, -0.125, -0.12);
+  parts.push(prepareMergedPart(anal, 0.22, 0.02, 0.026, 0.0));
+
+  const pecShape = new THREE.Shape();
+  pecShape.moveTo(0, 0);
+  pecShape.lineTo(-0.13, -0.035);
+  pecShape.lineTo(-0.085, -0.07);
+  pecShape.lineTo(-0.12, -0.11);
+  pecShape.lineTo(-0.02, -0.05);
+  pecShape.closePath();
+  [-1, 1].forEach((side) => {
+    const pec = new THREE.ExtrudeGeometry(pecShape, { depth: 0.006, bevelEnabled: false, steps: 1 });
+    pec.rotateY(-Math.PI / 2);
+    pec.rotateZ(side * 0.34);
+    pec.rotateY(-side * 0.44);
+    pec.translate(side * 0.082, -0.068, 0.095);
+    parts.push(prepareMergedPart(pec, 0.26, 0.024, 0.03, 0.0));
   });
 
   const mergedGeo = BufferGeometryUtils.mergeGeometries(parts, false);
@@ -2352,12 +3099,14 @@ export function createPiranhaSwarm(textures: ProceduralTextureSet): PiranhaSwarm
   swimStateAttr.setUsage(THREE.DynamicDrawUsage);
   mergedGeo.setAttribute('aSwimState', swimStateAttr);
 
-  const piranhaMat = new THREE.MeshStandardMaterial({
+  const piranhaMat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     normalMap: textures.sharkSkinNormal,
-    normalScale: new THREE.Vector2(0.75, 0.75),
-    roughness: 0.24,
-    metalness: 0.56,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughness: 0.2,
+    metalness: 0.16,
+    clearcoat: 0.92,
+    clearcoatRoughness: 0.08,
     vertexColors: true,
   });
   piranhaMat.onBeforeCompile = (shader) => {
@@ -2375,8 +3124,12 @@ varying vec3 vLocalPos;`
         `#include <begin_vertex>
 vPartKind = aPartKind;
 vLocalPos = position;
-float pTail = clamp((0.10 - transformed.z) / 0.58, 0.0, 1.0);
-transformed.x += sin(aSwimState.x + max(0.0, 0.10 - transformed.z) * 6.2) * aSwimState.y * pTail * pTail;`
+float pTail = clamp((0.12 - transformed.z) / 0.62, 0.0, 1.0);
+transformed.x += sin(aSwimState.x + max(0.0, 0.12 - transformed.z) * 5.8) * aSwimState.y * pTail * pTail;
+if (transformed.y < -0.015 && transformed.z > 0.12) {
+  float jawSnap = (0.5 + 0.5 * sin(aSwimState.x * 1.45)) * aSwimState.y;
+  transformed.y += jawSnap * 0.048 * clamp((transformed.z - 0.12) / 0.18, 0.0, 1.0);
+}`
       );
 
     shader.fragmentShader = shader.fragmentShader
@@ -2390,9 +3143,14 @@ varying vec3 vLocalPos;`
         '#include <map_fragment>',
         `#include <map_fragment>
 if (vPartKind > 0.75 && vPartKind < 1.5) {
-  float vein = smoothstep(0.68, 0.96, abs(sin(vLocalPos.x * 110.0 + sin(vLocalPos.y * 85.0) * 2.4)));
-  diffuseColor.rgb = mix(vColor.rgb, vec3(0.78, 0.07, 0.09), vein * 0.65);
-} else if (vPartKind > 1.5) {
+  float veinA = sin(vLocalPos.z * 210.0 + sin(vLocalPos.y * 170.0) * 3.1);
+  float veinB = sin(vLocalPos.y * 230.0 - cos(vLocalPos.x * 185.0) * 2.8);
+  float cap = smoothstep(0.82, 0.98, max(abs(veinA), abs(veinB)));
+  diffuseColor.rgb = mix(vColor.rgb, vec3(0.48, 0.02, 0.025), cap * 0.78);
+} else if (vPartKind > 1.5 && vPartKind < 2.5) {
+  float rootBlood = smoothstep(0.02, -0.02, vLocalPos.y);
+  diffuseColor.rgb = mix(vColor.rgb, vec3(0.24, 0.014, 0.018), rootBlood * 0.28);
+} else {
   diffuseColor.rgb = vColor.rgb;
 }`
       )
@@ -2400,13 +3158,13 @@ if (vPartKind > 0.75 && vPartKind < 1.5) {
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
 if (vPartKind > 0.75 && vPartKind < 1.5) {
-  totalEmissiveRadiance += diffuseColor.rgb * 0.24;
-} else if (vPartKind > 3.5) {
-  totalEmissiveRadiance += vColor.rgb * 0.55;
+  totalEmissiveRadiance += diffuseColor.rgb * 0.12;
+} else if (vPartKind > 3.5 && vPartKind < 4.5) {
+  totalEmissiveRadiance += vColor.rgb * 0.28;
 }`
       );
   };
-  piranhaMat.customProgramCacheKey = () => 'piranha_swarm_v1';
+  piranhaMat.customProgramCacheKey = () => 'piranha_swarm_nightmare_v2';
 
   const mesh = new THREE.InstancedMesh(mergedGeo, piranhaMat, PIRANHA_SWARM_COUNT);
   mesh.frustumCulled = false;
@@ -2442,9 +3200,10 @@ export function updatePiranhaSwarmInstance(
   tailAmp: number
 ): void {
   const dartYaw = Math.sin(swimPhase) * (tailAmp * 0.48);
+  const frenzyTwitch = tailAmp > 0.38 ? Math.sin(swimPhase * 2.3 + index * 1.1) * 0.14 : 0;
   const swarmStartle = 1 + Math.max(0, Math.sin(swimPhase * 1.7 + index * 0.35)) * 0.08 * tailAmp;
   _swarmPos.set(x, y, z);
-  _swarmEuler.set(pitch, yaw + dartYaw, roll, 'YXZ');
+  _swarmEuler.set(pitch + frenzyTwitch * 0.4, yaw + dartYaw, roll + frenzyTwitch, 'YXZ');
   _swarmQuat.setFromEuler(_swarmEuler);
   _swarmScale.setScalar(scale * swarmStartle);
   _swarmMat.compose(_swarmPos, _swarmQuat, _swarmScale);

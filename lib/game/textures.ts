@@ -1958,8 +1958,8 @@ function drawPorcelainMask(maxAnisotropy: number): {
 }
 
 /**
- * 512x512 Slick Blood-Crimson Shark Skin (#6b0505) with branching dark arterial veins
- * and wet dermal denticle grain for glossy clearcoat reflections.
+ * 512x512 Slick Coagulated Blood-Crimson Shark Skin (#580405) with branching dark arterial veins,
+ * pale battle scars, and wet dermal denticle grain for glossy clearcoat reflections.
  */
 function drawSharkSkin(maxAnisotropy: number): {
   map: THREE.CanvasTexture;
@@ -1984,22 +1984,22 @@ function drawSharkSkin(maxAnisotropy: number): {
 
   const rand = mulberry32(99107);
 
-  // Base slick blood-crimson dermis (#6b0505)
-  ctx.fillStyle = '#6b0505';
+  // Base slick coagulated blood-crimson dermis (#540305)
+  ctx.fillStyle = '#540305';
   ctx.fillRect(0, 0, size, size);
   hCtx.fillStyle = '#848484';
   hCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = 'rgb(28, 28, 28)';
+  rCtx.fillStyle = 'rgb(26, 26, 26)';
   rCtx.fillRect(0, 0, size, size);
 
-  // Deep bruised arterial mottling
-  for (let i = 0; i < 95; i++) {
+  // Deep bruised arterial & clotted-gore mottling
+  for (let i = 0; i < 110; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const r = 14 + rand() * 54;
+    const r = 14 + rand() * 58;
     const g = ctx.createRadialGradient(x, y, 2, x, y, r);
-    const shade = rand() > 0.38 ? '52, 2, 4' : '132, 16, 18';
-    g.addColorStop(0, `rgba(${shade}, 0.55)`);
+    const shade = rand() > 0.35 ? '36, 1, 3' : '122, 12, 15';
+    g.addColorStop(0, `rgba(${shade}, 0.62)`);
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -2008,15 +2008,15 @@ function drawSharkSkin(maxAnisotropy: number): {
   }
 
   // Dark branching arterial veins embossed across torso
-  for (let i = 0; i < 64; i++) {
+  for (let i = 0; i < 72; i++) {
     let vx = rand() * size;
     let vy = rand() * size;
-    ctx.strokeStyle = `rgba(22, 1, 2, ${0.55 + rand() * 0.35})`;
-    ctx.lineWidth = 1.6 + rand() * 2.4;
-    hCtx.strokeStyle = '#cfcfcf';
-    hCtx.lineWidth = 2.6;
-    rCtx.strokeStyle = 'rgb(14, 14, 14)';
-    rCtx.lineWidth = 3.0;
+    ctx.strokeStyle = `rgba(18, 1, 2, ${0.60 + rand() * 0.32})`;
+    ctx.lineWidth = 1.4 + rand() * 2.2;
+    hCtx.strokeStyle = '#d4d4d4';
+    hCtx.lineWidth = 2.4;
+    rCtx.strokeStyle = 'rgb(12, 12, 12)';
+    rCtx.lineWidth = 2.8;
 
     ctx.beginPath();
     hCtx.beginPath();
@@ -2025,8 +2025,8 @@ function drawSharkSkin(maxAnisotropy: number): {
     hCtx.moveTo(vx, vy);
     rCtx.moveTo(vx, vy);
     for (let s = 0; s < 6; s++) {
-      vx += (rand() - 0.5) * 58;
-      vy += (rand() - 0.5) * 48;
+      vx += (rand() - 0.5) * 56;
+      vy += (rand() - 0.5) * 46;
       ctx.lineTo(vx, vy);
       hCtx.lineTo(vx, vy);
       rCtx.lineTo(vx, vy);
@@ -2036,20 +2036,20 @@ function drawSharkSkin(maxAnisotropy: number): {
     rCtx.stroke();
   }
 
-  // Pale blood scars & wet sheen patches
-  for (let i = 0; i < 18; i++) {
+  // Jagged pale-pink predator scars & wet sheen streaks
+  for (let i = 0; i < 24; i++) {
     const sx = rand() * size;
     const sy = rand() * size;
     const ang = rand() * Math.PI;
-    const len = 24 + rand() * 68;
-    ctx.strokeStyle = 'rgba(178, 52, 52, 0.38)';
-    ctx.lineWidth = 2.2;
+    const len = 26 + rand() * 72;
+    ctx.strokeStyle = 'rgba(182, 68, 66, 0.44)';
+    ctx.lineWidth = 2.1;
     ctx.beginPath();
     ctx.moveTo(sx, sy);
     ctx.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
     ctx.stroke();
 
-    hCtx.strokeStyle = '#484848';
+    hCtx.strokeStyle = '#404040';
     hCtx.lineWidth = 2.4;
     hCtx.beginPath();
     hCtx.moveTo(sx, sy);
@@ -2058,7 +2058,7 @@ function drawSharkSkin(maxAnisotropy: number): {
   }
 
   addMicroGrain(hCtx, size, rand, 18);
-  const nCanvas = heightCanvasToNormalCanvas(hCanvas, 3.4);
+  const nCanvas = heightCanvasToNormalCanvas(hCanvas, 3.6);
 
   return {
     map: configureTexture(cCanvas, 1, 1, maxAnisotropy, true),
@@ -2068,7 +2068,8 @@ function drawSharkSkin(maxAnisotropy: number): {
 }
 
 /**
- * 512x512 Pale-Red Distorted Human Face Skin grafted onto Shark neck.
+ * 512x512 Drowned-Corpse Waxy Pale Alabaster-Grey Human Face Skin grafted onto Shark neck,
+ * with bruised livor mortis shadows, subtle burst capillaries, and bloodied collar seams.
  */
 function drawSharkFace(maxAnisotropy: number): {
   map: THREE.CanvasTexture;
@@ -2087,19 +2088,20 @@ function drawSharkFace(maxAnisotropy: number): {
 
   const rand = mulberry32(66713);
 
-  ctx.fillStyle = '#ba7c7a';
+  // Drowned waxy corpse pallor (#a89f97)
+  ctx.fillStyle = '#a89f97';
   ctx.fillRect(0, 0, size, size);
   hCtx.fillStyle = '#848484';
   hCtx.fillRect(0, 0, size, size);
 
-  // Raw crimson flush & sunken shadows
-  for (let i = 0; i < 42; i++) {
+  // Bruised livor mortis purple-grey mottling & pallid bone highlights
+  for (let i = 0; i < 54; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const r = 24 + rand() * 75;
+    const r = 22 + rand() * 78;
     const g = ctx.createRadialGradient(x, y, 2, x, y, r);
-    const col = rand() > 0.45 ? '115, 16, 18' : '212, 168, 162';
-    g.addColorStop(0, `rgba(${col}, 0.42)`);
+    const col = rand() > 0.42 ? '74, 58, 62' : '206, 198, 188';
+    g.addColorStop(0, `rgba(${col}, 0.40)`);
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -2107,21 +2109,21 @@ function drawSharkFace(maxAnisotropy: number): {
     ctx.fill();
   }
 
-  // Dark capillaries & stretched flesh seams
-  for (let i = 0; i < 48; i++) {
+  // Subtle whisper-thin purple-red capillaries & taut skin creases (realistic, not thick stripes)
+  for (let i = 0; i < 62; i++) {
     let vx = rand() * size;
     let vy = rand() * size;
-    ctx.strokeStyle = `rgba(68, 8, 10, ${0.32 + rand() * 0.28})`;
-    ctx.lineWidth = 1.3 + rand() * 1.6;
-    hCtx.strokeStyle = '#c0c0c0';
-    hCtx.lineWidth = 1.8;
+    ctx.strokeStyle = `rgba(92, 16, 20, ${0.22 + rand() * 0.20})`;
+    ctx.lineWidth = 0.8 + rand() * 1.1;
+    hCtx.strokeStyle = '#b4b4b4';
+    hCtx.lineWidth = 1.4;
     ctx.beginPath();
     hCtx.beginPath();
     ctx.moveTo(vx, vy);
     hCtx.moveTo(vx, vy);
-    for (let s = 0; s < 4; s++) {
-      vx += (rand() - 0.5) * 42;
-      vy += (rand() - 0.5) * 42;
+    for (let s = 0; s < 5; s++) {
+      vx += (rand() - 0.5) * 34;
+      vy += (rand() - 0.5) * 34;
       ctx.lineTo(vx, vy);
       hCtx.lineTo(vx, vy);
     }
@@ -2129,8 +2131,22 @@ function drawSharkFace(maxAnisotropy: number): {
     hCtx.stroke();
   }
 
-  addMicroGrain(hCtx, size, rand, 14);
-  const nCanvas = heightCanvasToNormalCanvas(hCanvas, 2.4);
+  // Coagulated blood smears around graft collar edges
+  for (let i = 0; i < 16; i++) {
+    const sx = rand() * size;
+    const sy = size * (0.78 + rand() * 0.22);
+    const r = 18 + rand() * 44;
+    const g = ctx.createRadialGradient(sx, sy, 2, sx, sy, r);
+    g.addColorStop(0, 'rgba(72, 6, 9, 0.52)');
+    g.addColorStop(1, 'rgba(72, 6, 9, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  addMicroGrain(hCtx, size, rand, 15);
+  const nCanvas = heightCanvasToNormalCanvas(hCanvas, 2.5);
 
   return {
     map: configureTexture(cCanvas, 1, 1, maxAnisotropy, true),
